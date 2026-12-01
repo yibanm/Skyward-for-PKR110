@@ -7,7 +7,7 @@ name: Build for the Ace 5 Pro
 #
 # Every push is linted, tested and built, handed out on the run. A tag
 # publishes that build as a release, and so does a run started by hand with
-# the box ticked: the release goes by the version the tag names, and the zip
+# the box ticked: the release goes by the version the tag names, and the image
 # in it is the one the recovery's own updater looks for. The tags are this
 # repository's own, cut where it builds; they carry the version Skyward
 # itself carries, and stand on the commits this port adds to it.
@@ -34,7 +34,7 @@ env:
   # The phone this repository builds for, and the build the stock recovery in
   # stock/hummer comes from, which the image is named after.
   DEVICE: hummer
-  STOCK: "PKR110_17.0.0.101(CN01)"
+  STOCK: "PKR110_16.0.5.701(CN01)"
 
 jobs:
   check:
@@ -85,7 +85,7 @@ jobs:
         run: |
           zstd -d -f recovery.img.zst -o recovery.img
           sha256sum --check recovery.img.sha256
-      # Each zip is named skyward-, the version, the phone's codename and the
+      # Each image is named skyward-, the version, the phone's codename and the
       # stock build, which is how the updater finds the one for this phone.
       - name: Pack the recovery
         id: pack
@@ -101,17 +101,12 @@ jobs:
             --mono resources/fonts/KirkMono-Regular.ttf --mono-license resources/fonts/KirkMono-OFL.txt \
             --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-      # The image is the whole partition, flashed as it is, and most of it
-      # is the room the recovery leaves empty; it is handed out zipped.
-      - name: Zip the image
-        working-directory: out
-        env:
-          NAME: ${{ steps.pack.outputs.name }}
-        run: zip -9 "$NAME.zip" "$NAME.img"
-      # The artifact takes the zip's name.
+      # The image is the whole partition, flashed as it is.
+      # The artifact takes the image's name.
       - uses: actions/upload-artifact@v7
         with:
-          path: out/${{ steps.pack.outputs.name }}.zip
+          name: ${{ steps.pack.outputs.name }}.img
+          path: out/${{ steps.pack.outputs.name }}.img
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -138,24 +133,24 @@ jobs:
             echo "::error::the tag is $GITHUB_REF_NAME, and the workspace builds version $version"
             exit 1
           fi
-      # The artifact is a zip, which the download keeps whole under its name,
-      # as it is handed out.
+      # The artifact is the raw image, which the download keeps whole under
+      # its name, as it is handed out.
       - uses: actions/download-artifact@v8
         with:
           pattern: skyward-*
           path: images
           merge-multiple: true
           skip-decompress: true
-      - name: Sum the zip
+      - name: Sum the image
         working-directory: images
-        run: sha256sum -- *.zip > SHA256SUMS
+        run: sha256sum -- *.img > SHA256SUMS
       # A tag names the commit to publish, and the release goes on that tag
       # as it stands; one published before is given the image built now, so
       # that running the build again for the same tag replaces the file. A
       # run started by hand publishes the version the workspace holds, cut
       # here: a version published before is published again from the commit
       # built now, its tag going with the image, so a tag never names one
-      # commit while the zip in it came from another.
+      # commit while the image in it came from another.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -164,10 +159,10 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             tag="$GITHUB_REF_NAME"
             if gh release view "$tag" >/dev/null 2>&1; then
-              gh release upload "$tag" images/*.zip images/SHA256SUMS --clobber
+              gh release upload "$tag" images/*.img images/SHA256SUMS --clobber
             else
               gh release create "$tag" --title "$tag" --generate-notes \
-                images/*.zip images/SHA256SUMS
+                images/*.img images/SHA256SUMS
             fi
           else
             tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
@@ -175,5 +170,5 @@ jobs:
             gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" 2>/dev/null || true
             gh release create "$tag" --target "$GITHUB_SHA" \
               --title "$tag" --generate-notes \
-              images/*.zip images/SHA256SUMS
+              images/*.img images/SHA256SUMS
           fi

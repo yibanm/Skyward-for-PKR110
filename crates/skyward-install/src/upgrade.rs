@@ -1,4 +1,4 @@
-//! A newer build of Skyward, as its release zips it: the image in the zip,
+//! A newer build of Skyward, as its release publishes it: the raw image,
 //! checked to be Skyward for this phone, and the recovery partitions it
 //! goes into, those of the slot that starts next and of any other slot
 //! that holds Skyward.
@@ -7,21 +7,14 @@ use crate::image;
 use anyhow::{ensure, Context, Result};
 use skyward_vab::Slot;
 use std::fs::File;
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 const PARTITION: &str = "recovery";
 
-/// The image the zip at `path` holds, its only entry, read whole.
-pub fn unzip(path: &Path) -> Result<Vec<u8>> {
-    let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
-    let mut zip = zip::ZipArchive::new(file).with_context(|| format!("read {} as a zip", path.display()))?;
-    ensure!(zip.len() == 1, "{} holds {} entries, and a release's zip holds its image alone", path.display(), zip.len());
-    let mut entry = zip.by_index(0).context("open the image in the zip")?;
-    ensure!(entry.name().ends_with(".img"), "the zip holds {}, which is not an image", entry.name());
-    let mut image = Vec::with_capacity(entry.size() as usize);
-    entry.read_to_end(&mut image).context("unzip the image")?;
-    Ok(image)
+/// The raw image at `path`, read whole.
+pub fn read_image(path: &Path) -> Result<Vec<u8>> {
+    std::fs::read(path).with_context(|| format!("read {}", path.display()))
 }
 
 /// Check that `image` is Skyward, packed for the phone `codename` names.
@@ -60,32 +53,13 @@ pub fn write(dir: &Path, image: &[u8], slots: &[Slot], progress: &mut dyn FnMut(
 mod tests {
     use super::*;
     use crate::image::samples::{recovery, skyward_for};
-    use std::io::Write;
-
-    /// A zip of `entries`, each a name and what it holds.
-    fn zipped(entries: &[(&str, &[u8])]) -> tempfile::NamedTempFile {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        let mut zip = zip::ZipWriter::new(file.reopen().unwrap());
-        for (name, data) in entries {
-            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
-            zip.write_all(data).unwrap();
-        }
-        zip.finish().unwrap();
-        file
-    }
 
     #[test]
-    fn the_image_in_a_releases_zip_is_taken_whole() {
+    fn the_released_image_is_read_as_is() {
         let image = skyward_for("ishtar");
-        let zip = zipped(&[("skyward-v0.1.4-ishtar-OS3.0.308.0.WMACNXM.img", &image)]);
-        assert_eq!(unzip(zip.path()).unwrap(), image);
-        let two = zipped(&[("a.img", &image), ("b.img", &image)]);
-        assert!(unzip(two.path()).is_err(), "a zip with more than the image");
-        let other = zipped(&[("notes.txt", b"not an image")]);
-        assert!(unzip(other.path()).is_err());
-        let unzipped = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(unzipped.path(), &image).unwrap();
-        assert!(unzip(unzipped.path()).is_err(), "an image that is not zipped");
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), &image).unwrap();
+        assert_eq!(read_image(file.path()).unwrap(), image);
     }
 
     #[test]

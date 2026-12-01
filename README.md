@@ -1,6 +1,6 @@
 ![Skyward Recovery](assets/hero.jpg)
 
-# Skyward
+# Skyward for PKR110
 
 English | [简体中文](README.zh-CN.md)
 
@@ -126,6 +126,7 @@ not been verified.
 
 | Device | Codename | Built on |
 | --- | --- | --- |
+| 🚧 OnePlus Ace 5 Pro | `hummer` | PKR110_16.0.5.701(CN01) (ColorOS 16 / Android 16) |
 | 🚧 Xiaomi 13 | `fuxi` | OS3.0.309.0.WMCCNXM (Android 16) |
 | 🚧 Xiaomi 13 Pro | `nuwa` | OS3.0.312.0.WMBCNXM (Android 16) |
 | 🚧 Xiaomi 14 | `houji` | OS3.0.307.0.WNCCNXM (Android 16) |
@@ -146,22 +147,21 @@ not been verified.
 | 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM (Android 17) |
 | 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM (Android 17) |
 
-## Installing Skyward
+## Installing Skyward for PKR110
 
-Skyward needs an unlocked bootloader. Download the zip for your phone from
-[Releases](https://github.com/kirklin/skyward/releases), where each shows as the
-phone's model and codename, such as Xiaomi 17 Ultra (nezha). Check it against
-`SHA256SUMS`, unzip it, and flash the image inside to the recovery partition of
-the slot the phone runs from, with the phone in fastboot mode:
+Skyward needs an unlocked bootloader. Download the `.img` and `SHA256SUMS` from
+[Releases](https://github.com/yibanm/Skyward-for-PKR110/releases). Check the image,
+then flash it to the recovery partition of the slot the phone runs from, with
+the phone in fastboot mode:
 
 ```sh
-unzip skyward-v0.5.1-nezha-OS4.0.4.0.XPACNXM.zip
-fastboot flash recovery skyward-v0.5.1-nezha-OS4.0.4.0.XPACNXM.img
+sha256sum -c SHA256SUMS
+fastboot flash recovery 'skyward-v0.5.2-hummer-PKR110_16.0.5.701(CN01).img'
 fastboot reboot recovery
 ```
 
 Afterwards Skyward updates itself over Wi-Fi from its newest release, on the
-Skyward update page in Settings; a newer image, unzipped, also installs from its own
+Skyward update page in Settings; a newer `.img` also installs directly from its own
 Install page. With **Flash Skyward again** on, a system update or zip that writes
 over the recovery partitions gets Skyward back in them.
 

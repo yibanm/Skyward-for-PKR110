@@ -38,7 +38,7 @@ pub enum Task {
     /// Download `release`'s full package to `path`; `server` is asked again
     /// for where it is when the addresses it gave have run out.
     Download { server: String, installed: Installed, release: Release, path: PathBuf },
-    /// Ask GitHub for Skyward's newest release and its zip for the phone
+    /// Ask GitHub for Skyward's newest release and its image for the phone
     /// `codename` names; where that fails, `probe` says whether the network
     /// is why.
     CheckSkyward { probe: String, codename: String },
@@ -141,7 +141,7 @@ impl Worker {
                     let answer = github::ask(&a, &codename, skyward_info::VERSION).map_err(|e| unanswered(&e, github::LATEST, &probe, &servers));
                     tell(Event::SkywardChecked(answer));
                 }
-                // GitHub's API hands the zip out at a short-lived address
+                // GitHub's API hands the image out at a short-lived address
                 // of the file itself, which it gives again once one has
                 // run out and is turned down; the release's link on
                 // github.com is tried after it.
@@ -175,8 +175,8 @@ impl Worker {
                         End::Downloaded => write(&path, &codename, &tell),
                         other => other,
                     };
-                    // The zip is held in memory, and is done with once
-                    // whole; a part stays, to go on from.
+                    // The image is held in memory while it is checked and
+                    // flashed; its downloaded file is done with once whole.
                     match std::fs::remove_file(&path) {
                         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                             let _ = skyward_sys::kmsg(&format!("delete {}: {e}", path.display()));
@@ -326,14 +326,14 @@ fn fetch(
     }
 }
 
-/// Write the image in the zip at `path`, once it is Skyward for the phone
+/// Write the image at `path`, once it is Skyward for the phone
 /// `codename` names, into the recovery partitions of the slot that starts
 /// next and of any other slot that holds Skyward, telling how far that has
 /// come.
 fn write(path: &Path, codename: &str, tell: &dyn Fn(Event)) -> End {
     let dir = Path::new(skyward_block::BY_NAME);
     let ready = || -> Result<(Vec<u8>, Vec<Slot>)> {
-        let image = upgrade::unzip(path)?;
+        let image = upgrade::read_image(path)?;
         upgrade::check(&image, codename)?;
         let next = skyward_vab::boot::next_slot().context("ask which slot starts next")?;
         Ok((image, upgrade::slots(dir, next)?))
