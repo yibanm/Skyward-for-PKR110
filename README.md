@@ -156,7 +156,7 @@ the phone in fastboot mode:
 
 ```sh
 sha256sum -c SHA256SUMS
-fastboot flash recovery 'skyward-v0.5.2-hummer-PKR110_16.0.5.701(CN01).img'
+fastboot flash recovery skyward-v0.5.2-hummer-PKR110_16.0.5.701.CN01.img
 fastboot reboot recovery
 ```
 
