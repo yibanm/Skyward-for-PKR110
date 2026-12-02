@@ -440,6 +440,8 @@ mod tests {
         assert!(app.state.navigation_buttons);
         assert!(offered(&mut app, Action::BackOrder(false)));
         assert!(offered(&mut app, Action::BackOrder(true)));
+        let (_, y) = spot(&mut app, &f, &i, Action::BackOrder(true));
+        scroll_to(&mut app, &f, y - H as f32 * 0.65, 1500);
         tap(&mut app, &f, &i, Action::BackOrder(true));
         assert!(app.state.back_right);
         let kept = app.settings();

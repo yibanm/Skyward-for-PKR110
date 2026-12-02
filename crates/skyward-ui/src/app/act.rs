@@ -44,7 +44,7 @@ impl App {
                 // use the same guarded path as Back so an in-progress job,
                 // an unsaved editor, or a pending stop cannot be abandoned.
                 let mut fx = Vec::new();
-                while self.stack.len() > 1 {
+                while self.stack.len() > 1 && self.screen() != Screen::Home {
                     let depth = self.stack.len();
                     fx.extend(self.back(now));
                     if self.stack.len() == depth {
@@ -54,9 +54,6 @@ impl App {
                 if self.screen() == Screen::Home && self.top().1 != 0.0 {
                     self.top_mut().1 = 0.0;
                     self.refresh();
-                }
-                if self.screen() == Screen::Home {
-                    fx.extend(self.arrive_at(Screen::Home));
                 }
                 return fx;
             }
@@ -1034,13 +1031,14 @@ mod tests {
     #[test]
     fn home_button_uses_back_guards_for_an_in_progress_job() {
         let (f, i) = (fonts(), info());
-        let mut app = opened(Screen::FileJob, &f, &i);
+        let mut app = App::new(Screen::Home, W, H, PPD);
         app.state.job = Some(FileJob {
             task: FileTask::Copy { path: "/from".into(), into: "/to".into() },
             progress: None,
             outcome: None,
             stopping: false,
         });
+        app.open(Screen::FileJob);
         let fx = app.act(Action::Home, 0);
         assert!(fx.is_empty());
         assert_eq!(app.screen(), Screen::FileJob, "Home must not abandon a running job");
