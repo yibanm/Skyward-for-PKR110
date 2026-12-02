@@ -1030,7 +1030,6 @@ mod tests {
 
     #[test]
     fn home_button_uses_back_guards_for_an_in_progress_job() {
-        let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Home, W, H, PPD);
         app.state.job = Some(FileJob {
             task: FileTask::Copy { path: "/from".into(), into: "/to".into() },
