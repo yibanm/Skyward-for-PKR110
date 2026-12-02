@@ -173,7 +173,7 @@ jobs:
               raise SystemExit(f"CHANGELOG.md has no section for {tag}")
           end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
           notes = "\n".join(lines[start:end]).strip() + "\n"
-          required = ("### 更新内容", "### 验证结果", "### 尚未实现", "### 尚未验证")
+          required = ("### 目标适配机型及系统版本", "### 理论兼容参考机型及系统版本", "### 更新内容", "### 验证结果", "### 尚未实现", "### 尚未验证")
           missing = [heading for heading in required if heading not in notes]
           if missing:
               raise SystemExit("Release notes are missing: " + ", ".join(missing))

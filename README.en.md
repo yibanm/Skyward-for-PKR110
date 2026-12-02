@@ -111,11 +111,19 @@ Installing follows ksud's own steps: the zip is unpacked (`META-INF` left out, a
 
 ## Build target in this repository
 
-| Device | Codename | Firmware used | Status |
-| --- | --- | --- | --- |
-| OnePlus Ace 5 Pro | `hummer` | PKR110_16.0.5.701(CN01) (ColorOS 16 / Android 16) | Image built; not tested on the phone |
+| Device | Firmware used | Status |
+| --- | --- | --- |
+| OnePlus Ace 5 Pro | PKR110_16.0.5.701(CN01) (ColorOS 16 / Android 16) | Image built; not tested on the phone |
 
-Xiaomi devices listed by upstream are outside this repository's release scope. A build target means that this repository produces an image for the device; it does not mean the image has been verified.
+### Theoretical compatibility references
+
+These are devices the top-level Skyward upstream lists as supported. They are compatibility references only; this repository does not build images for them, and they do not show that PKR110 has been tested.
+
+| Device | Upstream system version | Android version |
+| --- | --- | --- |
+| Xiaomi 17 Ultra | OS4.0.4.0.XPACNXM | Android 17 |
+| Xiaomi 13 Ultra | OS3.0.308.0.WMACNXM | Android 16 |
+| REDMI K60 Pro | OS4.0.0.24.XMKCNXM | Android 17 |
 
 ## Installing Skyward for PKR110
 
@@ -126,7 +134,7 @@ the phone in fastboot mode:
 
 ```sh
 sha256sum -c SHA256SUMS
-fastboot flash recovery skyward-v0.5.2-hummer-PKR110_16.0.5.701.CN01.img
+fastboot flash recovery skyward-v0.5.1-hummer-PKR110_16.0.5.701.CN01.img
 fastboot reboot recovery
 ```
 
@@ -156,7 +164,21 @@ Each item needs testing on a PKR110. So far, only CI checks and image building h
 
 ## Latest release
 
-### v0.5.2
+### v0.5.1
+
+**Target device and system version**
+
+- OnePlus Ace 5 Pro (PKR110): `PKR110_16.0.5.701(CN01)`, ColorOS 16 / Android 16.
+
+**Theoretical compatibility references**
+
+These are upstream-supported devices and versions. They are references only; this repository does not build images for them, and they do not indicate that PKR110 has been tested.
+
+| Device | Upstream system version | Android version |
+| --- | --- | --- |
+| Xiaomi 17 Ultra | OS4.0.4.0.XPACNXM | Android 17 |
+| Xiaomi 13 Ultra | OS3.0.308.0.WMACNXM | Android 16 |
+| REDMI K60 Pro | OS4.0.0.24.XMKCNXM | Android 17 |
 
 **Changes**
 

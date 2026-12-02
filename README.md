@@ -4,7 +4,7 @@
 
 简体中文 | [English](README.en.md)
 
-Skyward 是用 Rust 从头编写的 recovery。本仓库只为一加 Ace 5 Pro（PKR110）的 `PKR110_16.0.5.701(CN01)` 固件构建镜像。
+Skyward 是用 Rust 从头编写的 recovery。本仓库只为 OnePlus Ace 5 Pro（PKR110）的 `PKR110_16.0.5.701(CN01)` 固件构建镜像。
 
 > **适配状态：尚未完成 PKR110 真机验证。** GitHub Actions 已完成编译、自动化测试和镜像打包，但这不代表镜像已在手机上启动或通过功能测试。请先阅读下方的[未实现与未验证事项](#未实现与未验证事项)。
 
@@ -96,11 +96,19 @@ Skyward 是用 Rust 从头编写的 recovery。本仓库只为一加 Ace 5 Pro�
 
 ## 本仓库的构建目标
 
-| 机型 | 代号 | 构建所用固件 | 状态 |
-| --- | --- | --- | --- |
-| 一加 Ace 5 Pro | `hummer` | PKR110_16.0.5.701(CN01)（ColorOS 16 / Android 16） | 镜像已构建，尚未在真机验证 |
+| 机型 | 构建所用固件 | 状态 |
+| --- | --- | --- |
+| OnePlus Ace 5 Pro | PKR110_16.0.5.701(CN01)（ColorOS 16 / Android 16） | 镜像已构建，尚未在真机验证 |
 
-上游项目中的小米机型不属于本仓库的发布范围。构建目标只表示仓库会为这台设备生成镜像，不代表已验证可用。
+### 理论兼容参考机型及系统版本
+
+以下是最上游 Skyward 项目列出的已适配机型，作为理论兼容参考；本仓库不为这些机型构建镜像，这些参考也不能证明 PKR110 已经验证可用。
+
+| 机型 | 上游系统版本 | Android 版本 |
+| --- | --- | --- |
+| Xiaomi 17 Ultra | OS4.0.4.0.XPACNXM | Android 17 |
+| Xiaomi 13 Ultra | OS3.0.308.0.WMACNXM | Android 16 |
+| REDMI K60 Pro | OS4.0.0.24.XMKCNXM | Android 17 |
 
 ## 安装 Skyward for PKR110
 
@@ -108,7 +116,7 @@ Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/yibanm
 
 ```sh
 sha256sum -c SHA256SUMS
-fastboot flash recovery skyward-v0.5.2-hummer-PKR110_16.0.5.701.CN01.img
+fastboot flash recovery skyward-v0.5.1-hummer-PKR110_16.0.5.701.CN01.img
 fastboot reboot recovery
 ```
 
@@ -134,11 +142,11 @@ Skyward 中的 adb 是 root shell，手机上无需授权：手机处于 recover
 
 ## 最新更新
 
-### v0.5.2
+### v0.5.1
 
 **更新内容**
 
-- 新增基于 `PKR110_16.0.5.701(CN01)` 原厂 recovery 镜像的一加 Ace 5 Pro 构建。
+- 新增基于 `PKR110_16.0.5.701(CN01)` 原厂 recovery 镜像的 OnePlus Ace 5 Pro 构建。
 - 发布未压缩的 `.img` 和 SHA-256 校验文件；安装器与 recovery 内更新直接处理 `.img`。
 - 将仓库、更新检查和下载地址切换到 `Skyward-for-PKR110`。
 

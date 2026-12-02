@@ -1,10 +1,24 @@
 # 更新日志
 
-## v0.5.2
+## v0.5.1
+
+### 目标适配机型及系统版本
+
+- OnePlus Ace 5 Pro（PKR110）：`PKR110_16.0.5.701(CN01)`，ColorOS 16 / Android 16。
+
+### 理论兼容参考机型及系统版本
+
+以下机型及系统版本来自最上游 Skyward 项目列出的已适配机型，仅作为兼容参考；本仓库不为这些机型构建镜像，也不代表 PKR110 已完成真机验证。
+
+| 机型 | 上游系统版本 | Android 版本 |
+| --- | --- | --- |
+| Xiaomi 17 Ultra | OS4.0.4.0.XPACNXM | Android 17 |
+| Xiaomi 13 Ultra | OS3.0.308.0.WMACNXM | Android 16 |
+| REDMI K60 Pro | OS4.0.0.24.XMKCNXM | Android 17 |
 
 ### 更新内容
 
-- 新增一加 Ace 5 Pro（代号 `hummer`）适配，目标固件为 `PKR110_16.0.5.701(CN01)`（ColorOS 16 / Android 16），以该版本的原厂 recovery 镜像为基础构建。
+- 新增 OnePlus Ace 5 Pro（PKR110）适配，目标固件为 `PKR110_16.0.5.701(CN01)`（ColorOS 16 / Android 16），以该版本的原厂 recovery 镜像为基础构建。
 - 发布未压缩的 `.img` 和 SHA-256 校验文件；刷机包安装器与 recovery 内更新直接下载、校验和刷写 `.img`。
 - 将 fork 仓库改名为 `Skyward-for-PKR110`，并将 recovery 内更新检查和下载地址指向该仓库。
 
