@@ -408,7 +408,20 @@ pub fn settings(cx: &Ctx) -> Frame {
         Row::new(l.among("保存已连接的网络", "保存已連線的網路", "Remember joined networks")).subtitle(l.among("关闭后，新连接只在本次 Recovery 会话中使用", "關閉後，新連線只在本次 Recovery 工作階段使用", "When off, new connections last only for this recovery session.")).trail(Trail::Switch(s.remember_wlan)),
     ]);
     out.extend(hits(&wlan_settings.rows, &[Action::Toggle(Switch::RememberWlan)]));
-    y = widgets::section(&mut c, t, f, wlan_settings.bottom, "USB");
+    // The screen lock the recovery keeps can be taken away here, for a
+    // phone handed on or a lock about to change: the section is there only
+    // while one is kept.
+    let mut below = wlan_settings.bottom;
+    if s.kept_lock {
+        let y = widgets::section(&mut c, t, f, below, l.pick(texts::settings::SECURITY));
+        let forget = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::settings::FORGET_LOCK))
+            .icon(SLATE, Icon::Lock)
+            .subtitle(l.pick(texts::settings::FORGET_LOCK_NOTE))
+            .trail(Trail::None)]);
+        out.extend(hits(&forget.rows, &[Action::ForgetKept]));
+        below = forget.bottom;
+    }
+    y = widgets::section(&mut c, t, f, below, "USB");
     let usb = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::settings::FILE_TRANSFER)).icon(BLUE, Icon::Usb).trail(Trail::Switch(s.file_transfer))]);
     out.extend(hits(&usb.rows, &[Action::Toggle(Switch::FileTransfer)]));
     y = widgets::footnote(&mut c, t, f, usb.bottom, l.pick(texts::settings::FILE_TRANSFER_NOTE));
