@@ -3,8 +3,8 @@
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 #[cfg(target_os = "android")]
-use std::io;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter};
+use std::io::{BufRead, Write};
 #[cfg(target_os = "android")]
 use std::path::Path;
 
