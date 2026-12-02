@@ -158,17 +158,39 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             tag="$GITHUB_REF_NAME"
+          else
+            tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          fi
+          python3 - "$tag" <<'PY'
+          from pathlib import Path
+          import sys
+
+          tag = sys.argv[1]
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          try:
+              start = lines.index(f"## {tag}")
+          except ValueError:
+              raise SystemExit(f"CHANGELOG.md has no section for {tag}")
+          end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+          notes = "\n".join(lines[start:end]).strip() + "\n"
+          required = ("### 更新内容", "### 验证结果", "### 尚未实现", "### 尚未验证")
+          missing = [heading for heading in required if heading not in notes]
+          if missing:
+              raise SystemExit("Release notes are missing: " + ", ".join(missing))
+          Path("release-notes.md").write_text(notes, encoding="utf-8")
+          PY
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
             if gh release view "$tag" >/dev/null 2>&1; then
               gh release upload "$tag" images/*.img images/SHA256SUMS --clobber
+              gh release edit "$tag" --title "$tag" --notes-file release-notes.md
             else
-              gh release create "$tag" --title "$tag" --generate-notes \
+              gh release create "$tag" --title "$tag" --notes-file release-notes.md \
                 images/*.img images/SHA256SUMS
             fi
           else
-            tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
             gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
             gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" 2>/dev/null || true
             gh release create "$tag" --target "$GITHUB_SHA" \
-              --title "$tag" --generate-notes \
+              --title "$tag" --notes-file release-notes.md \
               images/*.img images/SHA256SUMS
           fi

@@ -1,158 +1,110 @@
-![Skyward Recovery](assets/hero.jpg)
+![Skyward 恢复模式](assets/hero.jpg)
 
 # Skyward for PKR110
 
-English | [简体中文](README.zh-CN.md)
+简体中文 | [English](README.en.md)
 
-Skyward is a recovery written in Rust, from scratch.
+Skyward 是用 Rust 从头编写的 recovery。本仓库只为一加 Ace 5 Pro（PKR110）的 `PKR110_16.0.5.701(CN01)` 固件构建镜像。
+
+> **适配状态：尚未完成 PKR110 真机验证。** GitHub Actions 已完成编译、自动化测试和镜像打包，但这不代表镜像已在手机上启动或通过功能测试。请先阅读下方的[未实现与未验证事项](#未实现与未验证事项)。
 
 <p align="center">
-  <img src="assets/home.png" width="30%" alt="Home">
-  <img src="assets/settings-dark.png" width="30%" alt="Settings in dark mode">
-  <img src="assets/time-zone.png" width="30%" alt="Time zone">
+  <img src="assets/home.png" width="30%" alt="首页">
+  <img src="assets/settings-dark.png" width="30%" alt="深色模式下的设置">
+  <img src="assets/time-zone.png" width="30%" alt="时区">
 </p>
 
-## Features
+## 功能
 
-### Dual boot
+### 双系统
 
-![One phone holds two systems](slides/en/out/01-dual-boot.png)
+![一台手机可以安装两个系统](slides/zh-CN/out/01-dual-boot.png)
 
-![A switch rewrites only two partitions](slides/en/out/02-dual-boot-partitions.png)
+![切换系统只改写两个分区](slides/zh-CN/out/02-dual-boot-partitions.png)
 
-How a second system is packaged and started is in
-[How dual boot works](#how-dual-boot-works).
+第二系统的安装包格式和启动过程见下文的[双系统的工作方式](#双系统的工作方式)。
 
-### Decryption
+### 解密
 
-![Decrypt data with the screen lock](slides/en/out/03-decrypt.png)
+![用锁屏图案或密码解密 data 分区](slides/zh-CN/out/03-decrypt.png)
 
-The recovery comes up on the decrypt page and goes back to the page it was opened from once it has. The page offers to remember the password, which is kept in `/metadata/skyward/unlock` beside the settings, readable by root alone: the next start opens the partition with it, and one that does not work is deleted and typed again.
+恢复模式一启动就停在解密页，解开后直接回到上一页。密码输入页上可以勾选「记住密码」，密码会保存在 `/metadata/skyward/unlock`（仅 root 可读，和设置同一个位置），下次开机自动解密；哪次不对就自动删掉，回到输入页。
 
-### Installing
+### 安装
 
-![Four kinds of packages from three places](slides/en/out/04-install.png)
+![从三个来源安装四种安装包](slides/zh-CN/out/04-install.png)
 
-Install scripts get `7za` and `zstd`, which ROMs with a super image compressed by
-zstd use to flash it, and an `unzip` whose `-p` streams the image as it reads it.
-They also get `avbctl` and `resetprop`, to turn off verified boot's checks and to
-read and set properties.
+刷机包的安装脚本可以使用 `7za` 和 `zstd`，支持刷入 super 镜像使用 zstd 压缩的第三方 ROM；`unzip -p` 边解压边输出镜像。安装脚本还可以使用 `avbctl` 关闭验证启动的校验，使用 `resetprop` 读取和设置属性。
 
-A partition image is told by what it holds. Images of boot, init_boot,
-vendor_boot, recovery, dtbo, vbmeta and of a whole super each go to their own
-partition. One that holds an erofs, ext4 or f2fs filesystem goes to any logical
-partition the running slot has in super, which is first made as large as the
-image, as fastbootd makes it. An image that tells nothing of itself goes to the
-partition its file is named after, as `modem.img` goes to modem, where the phone
-has that partition in both slots or as a logical one in super. An image in the
-sparse format is expanded as it is written. While a system update waits to be
-merged, super and the logical partitions in it are not flashed.
+分区镜像按内容识别：boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 和整个 super 的镜像各自刷入对应的分区；包含 erofs、ext4 或 f2fs 文件系统的镜像可以刷入当前槽位在 super 中的任何一个逻辑分区，刷入前这个逻辑分区会调整为镜像的大小，和 fastbootd 的做法相同。内容无法识别的镜像按文件名刷入同名的分区，例如 `modem.img` 刷入 modem，这个分区必须在两个槽位各有一份，或者是 super 中的逻辑分区。sparse 格式的镜像在刷入时展开。系统更新尚未合并的时候，暂不刷入 super 和其中的逻辑分区。
 
-### Online updates
+### 在线更新
 
-![Update the system and Skyward online](slides/en/out/05-updates.png)
+![系统和 Skyward 都能在线更新](slides/zh-CN/out/05-updates.png)
 
-### Backup and restore
+### 备份和恢复
 
-![Back up the system, apps, photos and IMEI](slides/en/out/06-backup.png)
+![系统、应用、照片和 IMEI 都可以备份](slides/zh-CN/out/06-backup.png)
 
-### File manager
+### 文件管理
 
-![Manage the phone's files in Skyward](slides/en/out/07-files.png)
+![在 Skyward 中管理手机里的文件](slides/zh-CN/out/07-files.png)
 
-### Terminal
+### 终端
 
-![Run a root shell right on the phone](slides/en/out/08-terminal.png)
+![手机上就能运行 root shell](slides/zh-CN/out/08-terminal.png)
 
-### Root modules
+### root 模块
 
-Once the data partition is decrypted, the modules of the root solution the system runs (Magisk, KernelSU or APatch, with the forks of KernelSU — SukiSU among them — read as KernelSU) are managed here: turned on and off, marked for removal, installed from a zip, or all turned off at once when a module keeps the system from starting.
+解密 data 分区后，就能管理已装系统中 root 方案（Magisk、KernelSU 或 APatch；SukiSU 这类衍生版同样按 KernelSU 认）的模块：启用、停用、标记移除，从 zip 安装，或者在模块导致系统开不了机时一键全部停用。
 
-Installing follows ksud's own steps: the zip is unpacked (`META-INF` left out, and only the script where it says `SKIPUNZIP=1`), the files are given the bits and the SELinux label the installers give them (`u:object_r:system_file:s0`, with `system/bin` and `system/xbin` owned by the shell, and `system/vendor` labelled `vendor_file`), the module's script runs in the busybox the solution carries (`/data/adb/ksu/bin/busybox`, or Magisk's) with `MODPATH`, `ZIPFILE`, `ARCH` and `API`, `KSU` or `MAGISK_VER` in its environment and the `ui_print`, `abort` and `set_perm` functions it expects, and what it asks to replace or remove is marked as that solution marks it — a `.replace` file for Magisk, an overlay's opaque folder for APatch, nothing for KernelSU's mount — before the module goes into `modules/`. A module that fails leaves nothing behind, and the modules of old with an `install.sh` install too.
+安装按 ksud 的流程走：解压（跳过 `META-INF`，脚本声明 `SKIPUNZIP=1` 时只解出脚本）→ 按安装器的规矩给权限和 SELinux 标签（`u:object_r:system_file:s0`，`system/bin`、`system/xbin` 归 shell 组，`system/vendor` 用 `vendor_file`）→ 用方案自带的 busybox（`/data/adb/ksu/bin/busybox`，或 Magisk 的）运行模块的脚本，环境里有 `MODPATH`、`ZIPFILE`、`ARCH`/`API`、`KSU`/`MAGISK_VER` 等，函数层是 `ui_print`、`abort`、`set_perm`、`set_perm_recursive` 那一套 → 按方案处理 `REPLACE`（Magisk 放 `.replace` 文件，APatch 设 overlay 的 opaque 目录属性，KernelSU 系不标记）、`REMOVE`（都用设备节点）、vendor 等分区（KernelSU 系含 `odm`，APatch 只到 `product`）→ 并入 `modules/`。装不好的模块不会留下半成品，也照样能跑老的 `install.sh` 模块。
 
-### Connecting a computer
+### 连接电脑
 
-![Move files and flash partitions over USB](slides/en/out/09-computer.png)
+![用数据线连接电脑，传文件和刷写分区](slides/zh-CN/out/09-computer.png)
 
-### Wiping data
+### 清除数据
 
-![Every choice says what it wipes](slides/en/out/10-wipe.png)
+![每一项都写明会清除哪些内容](slides/zh-CN/out/10-wipe.png)
 
-### Replacing the stock recovery
+### 替换原厂 recovery
 
-![Skyward does what the system asks](slides/en/out/11-requests.png)
+![系统发来的请求，Skyward 照常处理](slides/zh-CN/out/11-requests.png)
 
-### Search
+### 搜索
 
-![Type a few letters to find a feature](slides/en/out/12-search.png)
+![输入拼音首字母，就能找到功能](slides/zh-CN/out/12-search.png)
 
-### Advanced
+### 高级
 
-![When something breaks, fix it here first](slides/en/out/13-tools.png)
+![系统出了问题，可以先在这里修复](slides/zh-CN/out/13-tools.png)
 
-### About phone
+### 关于本机
 
-![Check battery health and charge cycles](slides/en/out/14-specs.png)
+![电池剩余容量和充电循环都能查看](slides/zh-CN/out/14-specs.png)
 
-### Other features
+### 其他功能
 
-- Reboot to system, recovery, fastboot, bootloader or EDL, and switch slots
-- Light and dark themes
-- 15 languages: 简体中文, 繁體中文, English, Türkçe, Русский, Українська, Español,
-  Português (Brasil), Bahasa Indonesia, Tiếng Việt, Deutsch, Français, Italiano,
-  Polski and 日本語. Skyward starts in the system's language where it speaks it,
-  and in English otherwise
+- 重启到系统、recovery、fastboot、bootloader 和 EDL，切换启动槽位
+- 浅色和深色模式
+- 15 种语言：简体中文、繁體中文、English、Türkçe、Русский、Українська、Español、Português (Brasil)、Bahasa Indonesia、Tiếng Việt、Deutsch、Français、Italiano、Polski 和日本語。系统语言在这些语言之中时，Skyward 启动后使用系统语言，其他情况使用英文
 
-### Without a system
+### 没有系统时
 
-![Skyward starts even without a system](slides/en/out/15-no-system.png)
+![super 中没有系统，也能装回一个系统](slides/zh-CN/out/15-no-system.png)
 
-## Supported devices
+## 本仓库的构建目标
 
-| Device | Codename | Tested system version |
-| --- | --- | --- |
-| Xiaomi 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM (Android 17) |
-| Xiaomi 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM (Android 16) |
-| REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM (Android 17) |
+| 机型 | 代号 | 构建所用固件 | 状态 |
+| --- | --- | --- | --- |
+| 一加 Ace 5 Pro | `hummer` | PKR110_16.0.5.701(CN01)（ColorOS 16 / Android 16） | 镜像已构建，尚未在真机验证 |
 
-### 🚧 Under construction
+上游项目中的小米机型不属于本仓库的发布范围。构建目标只表示仓库会为这台设备生成镜像，不代表已验证可用。
 
-These images are built from each phone's stock firmware and have not been tried
-on the phone. They set up the screen, touch, Wi-Fi and vibration. The programs that
-decrypting the data partition takes are read on the phone from the installed
-system's own init scripts and service descriptions; what is read has been checked
-against each model's stock firmware, and how those programs run on these models has
-not been verified.
+## 安装 Skyward for PKR110
 
-| Device | Codename | Built on |
-| --- | --- | --- |
-| 🚧 OnePlus Ace 5 Pro | `hummer` | PKR110_16.0.5.701(CN01) (ColorOS 16 / Android 16) |
-| 🚧 Xiaomi 13 | `fuxi` | OS3.0.309.0.WMCCNXM (Android 16) |
-| 🚧 Xiaomi 13 Pro | `nuwa` | OS3.0.312.0.WMBCNXM (Android 16) |
-| 🚧 Xiaomi 14 | `houji` | OS3.0.307.0.WNCCNXM (Android 16) |
-| 🚧 Xiaomi 14 Pro | `shennong` | OS3.0.309.0.WNBCNXM (Android 16) |
-| 🚧 Xiaomi 14 Ultra | `aurora` | OS3.0.308.0.WNACNXM (Android 16) |
-| 🚧 Xiaomi 15 | `dada` | OS3.0.307.0.WOCCNXM (Android 16) |
-| 🚧 Xiaomi 15 Pro | `haotian` | OS3.0.309.0.WOBCNXM (Android 16) |
-| 🚧 Xiaomi 15 Ultra | `xuanyuan` | OS3.0.314.0.WOACNXM (Android 16) |
-| 🚧 Xiaomi 17 | `pudding` | OS4.0.4.0.XPCCNXM (Android 17) |
-| 🚧 Xiaomi 17 Pro | `pandora` | OS4.0.4.0.XBLCNXM (Android 17) |
-| 🚧 Xiaomi 17 Pro Max | `popsicle` | OS4.0.4.0.XPBCNXM (Android 17) |
-| 🚧 Xiaomi 17 Max | `byron` | OS3.0.310.0.WAFCNXM (Android 16) |
-| 🚧 REDMI K80 | `zorn` | OS3.0.309.0.WOKCNXM (Android 16) |
-| 🚧 REDMI K80 Pro | `miro` | OS3.0.305.0.WOMCNXM (Android 16) |
-| 🚧 REDMI K90 | `annibale` | OS3.0.307.0.WPKCNXM (Android 16) |
-| 🚧 REDMI K90 Pro Max | `myron` | OS4.0.4.0.XPMCNXM (Android 17) |
-| 🚧 REDMI K90 Ultra | `warsaw` | OS3.0.309.0.WHPCNXM (Android 16) |
-| 🚧 REDMI K100 Pro | `athens` | OS4.0.4.0.XPICNXM (Android 17) |
-| 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM (Android 17) |
-
-## Installing Skyward for PKR110
-
-Skyward needs an unlocked bootloader. Download the `.img` and `SHA256SUMS` from
-[Releases](https://github.com/yibanm/Skyward-for-PKR110/releases). Check the image,
-then flash it to the recovery partition of the slot the phone runs from, with
-the phone in fastboot mode:
+Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/yibanm/Skyward-for-PKR110/releases) 下载 `.img` 和 `SHA256SUMS`。校验镜像后，在手机处于 fastboot 模式的时候，将镜像刷入当前运行槽位的 recovery 分区：
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -160,147 +112,50 @@ fastboot flash recovery skyward-v0.5.2-hummer-PKR110_16.0.5.701.CN01.img
 fastboot reboot recovery
 ```
 
-Afterwards Skyward updates itself over Wi-Fi from its newest release, on the
-Skyward update page in Settings; a newer `.img` also installs directly from its own
-Install page. With **Flash Skyward again** on, a system update or zip that writes
-over the recovery partitions gets Skyward back in them.
+之后连接 WLAN，就可以在“设置”的“Skyward 更新”页面更新到最新版本，也可以在 Skyward 自己的“安装”页面直接安装新版 `.img` 镜像。打开 **自动重新刷入 Skyward** 之后，系统更新或者刷机包覆盖 recovery 分区的时候，Skyward 会重新刷回这些分区。
 
-adb in Skyward is a root shell that needs no authorization on the phone: anyone
-with the phone and a cable can reach its storage while it is in recovery.
+Skyward 中的 adb 是 root shell，手机上无需授权：手机处于 recovery 的时候，任何人拿到手机和数据线都能访问其中的存储。
 
-## How dual boot works
+## 未实现与未验证事项
 
-Skyward installs a second system beside the one in the phone's own partitions,
-whether that is HyperOS or a custom ROM, and switches between them from **Dual boot**
-on its home page. The second system's root is a file in the data partition that the
-filesystem may neither move nor delete, read and written through the partition
-itself; the boot images of both systems are kept in another such file. A switch
-writes only the boot and init_boot partitions of the slot that starts next, and
-keeps each step on /metadata first, so a switch cut off by a loss of power is
-finished when Skyward next starts. vendor_boot, dtbo, recovery, vbmeta, the firmware
-and super stay as they are, and the second system starts with the installed
-system's vendor_boot and dtbo.
+### 尚未实现
 
-Before anything else writes the boot partitions, Skyward puts the installed system's
-boot images back: an install, a slot switch, fastboot, a factory reset, and a backup
-or restore of the boot partitions. The second system waits while a system update is
-still to be merged, and backups of the data partition leave it out.
+目前没有已确认的 PKR110 专属功能缺项。发现明确缺失的功能后，会在对应版本的更新日志中列出；这不代表当前已有功能都已适配或验证。
 
-A second system installs from a zip on the Install page, as any other package does:
+### 尚未在真机验证
 
-| File | What it holds |
-| --- | --- |
-| `system.toml` | `id`, `name`, `version` and `filesystem`; `init`, the program the root starts with, `/sbin/init` unless given; `minimum`, the least room the root takes, in bytes |
-| `boot.img` | The kernel the bootloader starts |
-| `rootfs.img` | The root filesystem's image, of the `filesystem` named |
-| `init_boot.img` | Only for a system with a first ramdisk of its own |
+- 镜像能否在 PKR110 上启动，以及屏幕、触摸和振动是否正常。
+- ColorOS 16 的 data 解密、记住密码和文件访问。
+- WLAN 连接、USB 文件传输和连接电脑后的 adb 行为。
+- 分区识别、备份与恢复、root 模块管理、槽位切换和双系统操作。
+- fastboot 首次刷入、在 recovery 中安装 `.img`，以及 Skyward 在线更新。
 
-A system without an init_boot image of its own starts from one Skyward makes. Its
-program loads the installed system's first-stage kernel modules the way that
-system's first stage loads them, with their soft dependencies and the settings the
-kernel command line gives them, finds the root in the data partition, mounts it and
-starts `init` there. If anything stops it, it brings Skyward up, as a failed start
-of the installed system ends in the recovery: it leaves the reason in misc, unpacks
-the ramdisk of the slot's recovery partition over its own, as the kernel unpacks it
-when the bootloader starts the recovery, and hands over to Skyward's first program,
-so Skyward comes up however the bootloader treats a restart. Skyward shows why, and
-the second system still starts next until the user switches on Dual boot. A start
-that stops moving restarts into the recovery instead, and a phone restarted before
-the hand-over finds the same request in misc at its next start, which brings
-Skyward up before anything else. Where Skyward comes up neither way, the phone stays
-where it stopped, and never starts the same again and again. A system with a first
-ramdisk of its own finds Skyward's program at `/skyward/map`, which lays the root
-out as a block device and prints its node. Each switch to the second system writes
-its init_boot image with the program of the Skyward that switches, so an updated
-Skyward starts it with the new program.
+以上项目都需要在 PKR110 真机上逐项验证；当前仅确认 CI 自动化检查和镜像构建通过。
 
-A running system switches by writing `boot-recovery` with
-`--switch_system=installed`, or `--switch_system=` and the second system's `id`, to
-misc, and restarting into recovery. Where the bootloader starts the slot again, as
-the 13 Ultra's can with a USB cable in, Skyward's program finds the request in misc
-at the next start and brings Skyward up before anything else.
+## 最新更新
 
-## Building
+### v0.5.2
 
-Skyward builds with the version of Rust that `rust-toolchain.toml` names, with its
-`aarch64-linux-android` target, the Android NDK r29 and
-[cargo-ndk](https://github.com/bbqsrc/cargo-ndk). The recovery service is built for
-the phone, and the packer for the computer:
+**更新内容**
 
-```sh
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
-cargo build --release -p skyward-pack
-```
+- 新增基于 `PKR110_16.0.5.701(CN01)` 原厂 recovery 镜像的一加 Ace 5 Pro 构建。
+- 发布未压缩的 `.img` 和 SHA-256 校验文件；安装器与 recovery 内更新直接处理 `.img`。
+- 将仓库、更新检查和下载地址切换到 `Skyward-for-PKR110`。
 
-The second system's first program runs before any library is there to load, so it
-is built as a static program:
+**验证结果：** GitHub Actions 的 lint、自动化测试和镜像构建通过；未做 PKR110 真机验证。
 
-```sh
-RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
-```
+**尚未实现：** 目前没有已确认的 PKR110 专属功能缺项；发现后会在对应版本列出。
 
-The packer takes the stock recovery partition out of the build's full update
-package on Xiaomi's server, reading only the part of the package the partition is
-in, and checks its SHA-256 against the device file:
+**尚未验证：** 本机型的启动、屏幕、触摸、振动、解密、联网、刷写、备份恢复、槽位切换及双系统功能。
 
-```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
-```
+## 双系统的工作方式
 
-Then it builds the image on top of it:
+双系统会在 data 分区中保存第二系统及其启动镜像。安装包格式、切换流程和异常恢复机制见[双系统说明](docs/zh-CN/dual-boot.md)。这些操作尚未在 PKR110 真机验证。
 
-```sh
-target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
-  --binary target/aarch64-linux-android/release/skyward \
-  --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
-  --font resources/fonts/MiSansVF.ttf \
-  --mono resources/fonts/KirkMono-Regular.ttf \
-  --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
-```
+## 构建
 
-Tests and lints run on the computer; what runs only on the phone is linted for it:
+Rust 工具链、原厂 recovery 准备、镜像打包、自动化测试和翻译预览命令见[从源码构建说明](docs/zh-CN/build.md)。
 
-```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo ndk -t arm64-v8a --platform 30 clippy --workspace --all-targets -- -D warnings
-```
-
-The tests whose names start with `on_the_phone` make filesystems, mount them and
-set encryption keys, which only a phone does. With a phone in Skyward attached over
-adb, its data partition open, `cargo ndk` pushes each test program to the phone and
-runs it there, one test at a time:
-
-```sh
-cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward-files -p skyward-install -p skyward-mtp -p skyward-vab on_the_phone -- --test-threads=1
-```
-
-`skyward-preview` draws the pages on the computer, as PNG files, without a phone:
-each page whole, as a long screenshot shows it, in the states it can be in, and the
-screen at moments of touches and motion. `--lang` picks the language by a locale
-such as `en` or `zh-TW`:
-
-```sh
-cargo run --release -p skyward-preview -- target/preview --lang en
-```
-
-### Translations
-
-Each language's texts are one file in `crates/skyward-ui/locales`, named by its
-locale: `tr.toml`, `pt-BR.toml`. `en.toml` is the reference, with a comment on
-where each text shows. The build reads every file and stops on a text that is
-missing, or that names a value in braces the English text does not.
-
-To correct a translation, change its text in the language's file. To check how it
-looks, draw the pages in that language with `skyward-preview --lang`. With each
-page, it says which texts did not fit their place: `cut short in` for a text that
-ends in an ellipsis, `set at 80% in` for a label set smaller to fit its key, button
-or slider, `past the edge in` for a text that runs off the screen, and `overlap in`
-for two texts that run into each other.
-
-## License
+## 许可证
 
 [GPL-3.0-or-later](LICENSE)
