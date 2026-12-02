@@ -438,17 +438,16 @@ mod tests {
     fn navigation_mode_and_back_position_are_visible_choices() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
-        let offered = |app: &mut App, action| app.frame(&f, &i).hits.iter().any(|h| h.action == action);
-        assert!(offered(&mut app, Action::NavigationMode(false)));
-        assert!(offered(&mut app, Action::NavigationMode(true)));
+        tap(&mut app, &f, &i, Action::Open(Screen::Navigation));
         tap(&mut app, &f, &i, Action::NavigationMode(true));
         assert!(app.state.navigation_buttons);
-        assert!(offered(&mut app, Action::BackOrder(false)));
-        assert!(offered(&mut app, Action::BackOrder(true)));
-        let (_, y) = spot(&mut app, &f, &i, Action::BackOrder(true));
-        scroll_to(&mut app, &f, y - H as f32 * 0.65, 1500);
+        tap(&mut app, &f, &i, Action::Open(Screen::VirtualNavigation));
         tap(&mut app, &f, &i, Action::BackOrder(true));
         assert!(app.state.back_right);
+        tap_back(&mut app, &f, &i, 2000);
+        assert_eq!(app.screen(), Screen::Navigation);
+        tap_back(&mut app, &f, &i, 3000);
+        assert_eq!(app.screen(), Screen::Settings);
         let kept = app.settings();
         let mut next = App::new(Screen::Home, W, H, PPD);
         next.take_settings(Some(&kept), None);

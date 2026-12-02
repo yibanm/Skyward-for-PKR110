@@ -426,7 +426,7 @@ impl App {
     /// does; any other starts from its top.
     fn show_folder(&mut self, screen: Screen, folder: String, files: Result<Vec<FileRow>, String>, listed: i64) {
         let mut files = files;
-        if screen == Screen::Files {
+        if screen == Screen::Files && (self.state.file_sort != FileSort::Name || self.state.file_sort_descending) {
             if let Ok(entries) = &mut files {
                 sort_entries(entries, self.state.file_sort, self.state.file_sort_descending);
             }
@@ -477,7 +477,7 @@ mod tests {
     fn the_file_manager_walks_folders_and_back_up_to_the_root() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Advanced, W, H, PPD);
-        assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::Files)), vec![Effect::ReadDir("/".into())]);
+        assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::Files)), vec![Effect::ReadDir(FileRoot::USER_PATH.into())]);
         let link = FileKind::Link { target: "/storage/self/primary".into(), folder: true };
         app.set_files("/".into(), Ok(vec![entry("sdcard", link), entry("vendor", folder(12)), entry("init.rc", FileKind::File)]), LISTED);
         assert_eq!(tap(&mut app, &f, &i, Action::OpenEntry(1)), vec![Effect::ReadDir("/vendor".into())]);

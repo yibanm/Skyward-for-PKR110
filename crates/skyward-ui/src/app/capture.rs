@@ -161,7 +161,7 @@ mod tests {
         assert!(app.state.capture_menu);
         let menu = app.capture_menu_rect();
         app.touch(Touch::Down(menu.centre().0, menu.y + menu.h * 0.75), &f, 1100);
-        assert_eq!(app.state.capture_menu, false);
+        assert!(!app.state.capture_menu);
         app.touch(Touch::Up, &f, 1150);
         app.touch(Touch::Down(x, y), &f, 2000);
         app.touch(Touch::Move(x, H as f32 - 50.0), &f, 2400);

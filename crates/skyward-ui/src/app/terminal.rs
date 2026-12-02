@@ -131,8 +131,9 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Files, W, H, PPD);
         app.set_files("/sdcard/Download".into(), Ok(vec![entry("a.txt", FileKind::File)]), 0);
-        assert_eq!(app.frame(&f, &i).button, Some((widgets::Glyph::Terminal, Action::TerminalHere)));
-        assert_eq!(tap_button(&mut app, &f, &i, 0), vec![Effect::StartShell("/sdcard/Download".into())], "a shell starts there");
+        assert_eq!(app.frame(&f, &i).button, Some((widgets::Glyph::Options, Action::Open(Screen::FileTools))));
+        tap_button(&mut app, &f, &i, 0);
+        assert_eq!(tap(&mut app, &f, &i, Action::TerminalHere), vec![Effect::StartShell("/sdcard/Download".into())], "a shell starts there");
         assert_eq!(app.screen(), Screen::Terminal);
         let (rows, cols) = app.term_size(&f);
         app.term_started(rows, cols);
@@ -140,8 +141,10 @@ mod tests {
         assert_eq!(tap(&mut app, &f, &i, Action::Type(Cap::Enter)), vec![Effect::StartShell("/sdcard/Download".into())], "Enter starts it again there");
         app.term_started(rows, cols);
         tap_back(&mut app, &f, &i, 0);
+        tap_back(&mut app, &f, &i, 0);
         app.set_files("/data/adb".into(), Ok(Vec::new()), 0);
-        assert_eq!(tap_button(&mut app, &f, &i, 0), vec![Effect::ShellTo("/data/adb".into())], "the shell running goes there");
+        tap_button(&mut app, &f, &i, 0);
+        assert_eq!(tap(&mut app, &f, &i, Action::TerminalHere), vec![Effect::ShellTo("/data/adb".into())], "the shell running goes there");
         assert_eq!(app.screen(), Screen::Terminal);
     }
 
