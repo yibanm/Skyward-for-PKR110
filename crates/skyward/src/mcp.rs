@@ -2,13 +2,16 @@
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
+#[cfg(target_os = "android")]
+use std::io;
+use std::io::{BufRead, BufReader, BufWriter, Write};
 #[cfg(target_os = "android")]
 use std::path::Path;
 
 const PROTOCOL: &str = "2025-11-25";
 const SUPPORTED_PROTOCOLS: [&str; 3] = [PROTOCOL, "2025-06-18", "2025-03-26"];
 
+#[cfg(target_os = "android")]
 pub fn run() -> Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -224,11 +227,6 @@ fn read_only_tool(name: &str) -> Result<Value> {
         }
         other => bail!("unknown read-only tool {other:?}"),
     }
-}
-
-#[cfg(not(target_os = "android"))]
-fn read_only_tool(_name: &str) -> Result<Value> {
-    bail!("MCP diagnostics run only in the Android recovery")
 }
 
 #[cfg(test)]

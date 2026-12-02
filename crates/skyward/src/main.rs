@@ -21,6 +21,7 @@ mod input;
 mod keys;
 #[cfg(target_os = "android")]
 mod merge;
+#[cfg(any(target_os = "android", test))]
 mod mcp;
 #[cfg(target_os = "android")]
 mod modules;
