@@ -93,6 +93,25 @@ impl App {
         self.refresh();
     }
 
+    /// The screen lock kept is being tried: the page draws it as checking,
+    /// and takes nothing typed meanwhile.
+    pub fn lock_checking(&mut self) {
+        if let Data::Locked { user, keys, .. } = self.state.data {
+            self.state.data = Data::Locked { user, keys, checking: true };
+            self.refresh();
+        }
+    }
+
+    /// The screen lock kept is gone, taken away from the settings: none is
+    /// asked for at the next start.
+    pub fn lock_deleted(&mut self, now: u64) {
+        self.state.kept_lock = false;
+        self.state.keep_lock = false;
+        self.refresh();
+        let said = self.state.lang.pick(texts::settings::LOCK_DELETED);
+        self.say(said, now);
+    }
+
     /// What was kept opened nothing, and is gone: the page asks for it
     /// again, and says why.
     pub fn lock_forgotten(&mut self, now: u64) {
@@ -100,6 +119,11 @@ impl App {
         self.state.keep_lock = false;
         if let Data::Locked { checking, .. } = &mut self.state.data {
             *checking = false;
+        }
+        // Nothing opens it by itself any more: the page that asks for it
+        // stands in, with what was entered to be typed.
+        if self.screen() != Screen::Decrypt {
+            self.open(Screen::Decrypt);
         }
         self.refresh();
         let said = self.state.lang.pick(texts::decrypt::LOCK_FORGOTTEN);
@@ -109,6 +133,10 @@ impl App {
     /// The data partition did not open, and why.
     pub fn data_failed(&mut self, why: String) {
         self.state.data = Data::Failed(why);
+        // Opened behind the pages, it says why on the page that opens it.
+        if self.screen() == Screen::Home {
+            self.open(Screen::Decrypt);
+        }
         self.refresh();
     }
 
@@ -124,6 +152,10 @@ impl App {
 
     /// Open the data partition, the decrypt page saying so meanwhile.
     pub(super) fn open_data(&mut self) -> Vec<Effect> {
+        // Already opening: what asks again waits on the one under way.
+        if matches!(self.state.data, Data::Opening) {
+            return Vec::new();
+        }
         self.state.data = Data::Opening;
         self.refresh();
         vec![Effect::OpenData]
@@ -358,5 +390,62 @@ mod tests {
         app.lock_forgotten(1000);
         assert!((app.state.keep_lock, app.state.kept_lock) == (false, false));
         assert_eq!(toast(&app), Some("保存的密码不对，已删除"));
+    }
+
+    #[test]
+    fn the_password_kept_is_deleted_from_the_settings() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Settings, &f, &i);
+        app.set_kept(true);
+        // The row is there while one is kept, and takes it away.
+        assert_eq!(tap(&mut app, &f, &i, Action::ForgetKept), vec![Effect::ForgetSecret]);
+        app.lock_deleted(0);
+        assert!(!app.state.kept_lock);
+        assert_eq!(toast(&app), Some("已删除记住的密码"));
+        assert!(
+            app.frame(&f, &i).hits.iter().all(|h| h.action != Action::ForgetKept),
+            "the row goes with the password it was for"
+        );
+    }
+
+    #[test]
+    fn a_screen_lock_kept_opens_the_partition_behind_the_home_page() {
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.set_kept(true);
+        assert_eq!(app.arrive(), vec![Effect::OpenData], "opened behind the pages");
+        assert_eq!(app.screen(), Screen::Home, "and no page asks for it");
+        assert_eq!(app.state.data, Data::Opening);
+        // Opened, the home page is where it stays.
+        app.data_waiting(None);
+        assert_eq!(app.screen(), Screen::Home);
+        // One that opens nothing is put down, and the page asks for it.
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.set_kept(true);
+        app.arrive();
+        app.data_waiting(Some((0, Keys::Digits)));
+        app.lock_forgotten(1000);
+        assert_eq!(app.screen(), Screen::Decrypt, "the page stands in once the kept one opens nothing");
+        assert!(!app.state.kept_lock);
+    }
+
+    #[test]
+    fn a_partition_asked_for_while_it_opens_is_opened_once() {
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        assert_eq!(app.arrive(), vec![Effect::OpenData]);
+        assert!(app.open_data().is_empty(), "what is opening is not opened again");
+        assert_eq!(app.state.data, Data::Opening);
+    }
+
+    #[test]
+    fn a_screen_lock_being_checked_takes_nothing_typed() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Decrypt, W, H, PPD);
+        app.data_waiting(Some((0, Keys::Digits)));
+        app.lock_checking();
+        assert!(matches!(app.state.data, Data::Locked { checking: true, .. }));
+        assert!(
+            !app.frame(&f, &i).hits.iter().any(|h| matches!(h.action, Action::Type(_))),
+            "the pad is drawn, and takes nothing, while the kept one is tried"
+        );
     }
 }
