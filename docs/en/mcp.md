@@ -2,6 +2,8 @@
 
 Skyward provides a read-only MCP service in recovery. It uses stdio, started by a computer over USB ADB. It opens no network port and has no erase, partition-flash, install, backup-restore or reboot operation.
 
+On the phone, open **Settings → Debugging → MCP** to see the connection command and tool scope. The MCP client still runs on the computer; the recovery page does not start a client.
+
 ## Requirements
 
 - The phone is running Skyward recovery and connected to the computer over USB.

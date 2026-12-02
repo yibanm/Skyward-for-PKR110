@@ -49,6 +49,8 @@ impl App {
             Touch::Down(x, y) => {
                 self.tracker.clear();
                 self.tracker.add(now, y);
+                let nav_top = self.h as f32 - widgets::navigation_height(&t);
+                let on_navigation = self.state.navigation_buttons && y >= nav_top;
                 let side = if x < edge {
                     Some(true)
                 } else if x > m.w as f32 - edge {
@@ -58,7 +60,7 @@ impl App {
                 };
                 // The first page has nothing to go back to: its edges are
                 // like the rest of it.
-                let at_edge = side.filter(|_| self.stack.len() > 1);
+                let at_edge = side.filter(|_| self.stack.len() > 1 && !on_navigation);
                 // A swipe in from an edge goes back over whatever the page is
                 // doing: a finger landing there leaves a gliding or springing
                 // page alone until it drags the page, and presses nothing.
@@ -76,7 +78,7 @@ impl App {
                 }
                 // Anywhere else it stops such a page and holds it; the
                 // control under the finger is not pressed.
-                if self.catch(now) {
+                if self.catch(now) && !on_navigation {
                     self.drag = Drag::Scroll { last: y };
                     return fx;
                 }
@@ -89,7 +91,13 @@ impl App {
                 let dock = self.frame.as_ref().and_then(|fr| fr.dock.as_ref()).map(|d| (d, self.h as f32 - d.canvas.h as f32));
                 let on_dock = dock.filter(|&(_, top)| y >= top);
                 let button = self.frame.as_ref().and_then(|fr| fr.button).map(|(_, a)| (a, widgets::button_rect(&t)));
-                let hit = if self.frame.as_ref().is_some_and(|fr| fr.back) && back.contains(x, y) {
+                let hit = if on_navigation {
+                    let (back_button, home_button) = widgets::navigation_buttons(&t, self.state.back_right);
+                    let local_y = y - nav_top;
+                    if back_button.contains(x, local_y) { Some((Action::Back, back_button)) }
+                    else if home_button.contains(x, local_y) { Some((Action::Home, home_button)) }
+                    else { None }
+                } else if self.frame.as_ref().is_some_and(|fr| fr.back) && back.contains(x, y) {
                     Some((Action::Back, back))
                 } else if let Some(button) = button.filter(|(_, r)| r.contains(x, y)) {
                     Some(button)
@@ -637,6 +645,30 @@ mod tests {
         app.touch(Touch::Move(320.0, 1610.0), &f, 0);
         app.touch(Touch::Up, &f, 0);
         assert_eq!(app.screen(), Screen::Home);
+    }
+
+    #[test]
+    fn virtual_back_and_home_buttons_follow_the_selected_layout() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Settings, &f, &i);
+        app.state.navigation_buttons = true;
+        let t = app.theme();
+        let top = H as f32 - widgets::navigation_height(&t);
+        let (back, _) = widgets::navigation_buttons(&t, false);
+        let (x, y) = (back.centre().0, top + back.centre().1);
+        app.touch(Touch::Down(x, y), &f, 1000);
+        app.touch(Touch::Up, &f, 1000);
+        assert_eq!(app.screen(), Screen::Home, "Back returns to the previous page");
+
+        let mut app = opened(Screen::Settings, &f, &i);
+        app.state.navigation_buttons = true;
+        app.state.back_right = true;
+        let t = app.theme();
+        let (_, home) = widgets::navigation_buttons(&t, true);
+        let (x, y) = (home.centre().0, H as f32 - widgets::navigation_height(&t) + home.centre().1);
+        app.touch(Touch::Down(x, y), &f, 1000);
+        app.touch(Touch::Up, &f, 1000);
+        assert_eq!(app.screen(), Screen::Home, "Home stays left when Back moves right");
     }
 
     #[test]

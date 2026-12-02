@@ -181,16 +181,27 @@ jobs:
           PY
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             if gh release view "$tag" >/dev/null 2>&1; then
-              gh release upload "$tag" images/*.img images/SHA256SUMS --clobber
+              for image in images/*.img; do
+                gh release upload "$tag" "$image#$(basename "$image")" --clobber
+              done
+              gh release upload "$tag" images/SHA256SUMS --clobber
               gh release edit "$tag" --title "$tag" --notes-file release-notes.md
             else
+              assets=(images/SHA256SUMS)
+              for image in images/*.img; do
+                assets+=("$image#$(basename "$image")")
+              done
               gh release create "$tag" --title "$tag" --notes-file release-notes.md \
-                images/*.img images/SHA256SUMS
+                "${assets[@]}"
             fi
           else
             gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
             gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$tag" 2>/dev/null || true
+            assets=(images/SHA256SUMS)
+            for image in images/*.img; do
+              assets+=("$image#$(basename "$image")")
+            done
             gh release create "$tag" --target "$GITHUB_SHA" \
               --title "$tag" --notes-file release-notes.md \
-              images/*.img images/SHA256SUMS
+              "${assets[@]}"
           fi

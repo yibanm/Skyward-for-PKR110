@@ -37,6 +37,10 @@ pub struct State {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    /// Replace edge gestures with tappable Back and Home controls.
+    pub navigation_buttons: bool,
+    /// Place Back on the right side of the virtual navigation bar.
+    pub back_right: bool,
     pub reboot: usize,
     /// What the wipe page has chosen, by place in [`WIPES`].
     pub wipe: [bool; WIPES.len()],
@@ -232,6 +236,8 @@ impl Default for State {
             vibrate: true,
             vibration: SLIDER_START,
             file_transfer: true,
+            navigation_buttons: false,
+            back_right: false,
             reboot: 0,
             wipe: [false; WIPES.len()],
             cache_partition: false,

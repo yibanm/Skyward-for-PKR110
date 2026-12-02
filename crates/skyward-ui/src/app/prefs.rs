@@ -430,6 +430,25 @@ mod tests {
     }
 
     #[test]
+    fn navigation_mode_and_back_position_are_visible_choices() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Settings, W, H, PPD);
+        let offered = |app: &mut App, action| app.frame(&f, &i).hits.iter().any(|h| h.action == action);
+        assert!(offered(&mut app, Action::NavigationMode(false)));
+        assert!(offered(&mut app, Action::NavigationMode(true)));
+        tap(&mut app, &f, &i, Action::NavigationMode(true));
+        assert!(app.state.navigation_buttons);
+        assert!(offered(&mut app, Action::BackOrder(false)));
+        assert!(offered(&mut app, Action::BackOrder(true)));
+        tap(&mut app, &f, &i, Action::BackOrder(true));
+        assert!(app.state.back_right);
+        let kept = app.settings();
+        let mut next = App::new(Screen::Home, W, H, PPD);
+        next.take_settings(Some(&kept), None);
+        assert!(next.state.navigation_buttons && next.state.back_right);
+    }
+
+    #[test]
     fn dragging_the_track_sets_brightness() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);

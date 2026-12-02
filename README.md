@@ -64,7 +64,7 @@ Skyward 是用 Rust 从头编写的 recovery。本仓库只为 OnePlus Ace 5 Pro
 
 ![用数据线连接电脑，传文件和刷写分区](slides/zh-CN/out/09-computer.png)
 
-Recovery 还提供只读 MCP 诊断工具。电脑通过 ADB stdio 查询版本、机型、槽位、分区名称和系统更新状态；不会开放网络端口，也没有擦除或刷写工具。连接方式和可用工具见 [MCP 诊断说明](docs/zh-CN/mcp.md)。
+Recovery 还提供只读 MCP 诊断工具。手机界面入口在 **设置 → 调试 → MCP**；电脑通过 USB ADB stdio 查询版本、机型、槽位、分区名称和系统更新状态，不开放网络端口，也没有擦除或刷写工具。连接方式和可用工具见 [MCP 诊断说明](docs/zh-CN/mcp.md)。
 
 ### 清除数据
 
@@ -90,6 +90,7 @@ Recovery 还提供只读 MCP 诊断工具。电脑通过 ADB stdio 查询版本�
 
 - 重启到系统、recovery、fastboot、bootloader 和 EDL，切换启动槽位
 - 浅色和深色模式
+- 可选择全面屏手势或虚拟返回/主页键；虚拟按键支持左右换位
 - 15 种语言：简体中文、繁體中文、English、Türkçe、Русский、Українська、Español、Português (Brasil)、Bahasa Indonesia、Tiếng Việt、Deutsch、Français、Italiano、Polski 和日本語。系统语言在这些语言之中时，Skyward 启动后使用系统语言，其他情况使用英文
 
 ### 没有系统时
@@ -114,7 +115,7 @@ Recovery 还提供只读 MCP 诊断工具。电脑通过 ADB stdio 查询版本�
 
 ## 安装 Skyward for PKR110
 
-Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/yibanm/Skyward-for-PKR110/releases) 下载 `.img` 和 `SHA256SUMS`。校验镜像后，在手机处于 fastboot 模式的时候，将镜像刷入当前运行槽位的 recovery 分区：
+Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/yibanm/Skyward-for-PKR110/releases) 下载 `.img` 和 `SHA256SUMS`。GitHub 会把括号替换成实际下载文件名中的点号，Release 页面显示标签仍保留括号；如果下载到以 `.CN01.img` 结尾的文件，先将它重命名为下面的括号版本，再校验。校验后，在手机处于 fastboot 模式时，将镜像刷入当前运行槽位的 recovery 分区：
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -151,6 +152,8 @@ Skyward 中的 adb 是 root shell，手机上无需授权：手机处于 recover
 - 新增基于 `PKR110_16.0.5.701(CN01)` 原厂 recovery 镜像的 OnePlus Ace 5 Pro 构建。
 - 新增可通过 USB ADB stdio 使用的只读 MCP 诊断服务。
 - 修复左右边缘返回手势被斜向滑动误判为纵向滚动的问题，并保留从屏幕边缘开始的竖向滚动。
+- 在 Recovery 的“设置 → 调试 → MCP”加入连接说明；设置中可在全面屏手势和虚拟按键间切换，并调整返回键左右位置。
+- 将“关于本机”页面的适配者署名改为 RichKobe，Recovery 名称仍为 Skyward。
 - 镜像文件名保留 `PKR110_16.0.5.701(CN01)` 中的括号；发布未压缩 `.img` 和 SHA-256 校验文件，安装器与 recovery 内更新直接处理 `.img`。
 - 将仓库、更新检查和下载地址切换到 `Skyward-for-PKR110`。
 
@@ -158,7 +161,7 @@ Skyward 中的 adb 是 root shell，手机上无需授权：手机处于 recover
 
 **尚未实现：** 目前没有已确认的 PKR110 专属功能缺项；发现后会在对应版本列出。
 
-**尚未验证：** 本机型的启动、屏幕、触摸、振动、MCP 真机连接与五项只读工具、解密、联网、刷写、备份恢复、槽位切换及双系统功能。
+**尚未验证：** 本机型的启动、屏幕、触摸、振动、MCP 真机连接与五项只读工具、虚拟按键真机触控、解密、联网、刷写、备份恢复、槽位切换及双系统功能。
 
 电脑连接和 MCP 工具说明见 [MCP 诊断说明](docs/zh-CN/mcp.md)。
 

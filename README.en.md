@@ -76,7 +76,7 @@ Installing follows ksud's own steps: the zip is unpacked (`META-INF` left out, a
 
 ![Move files and flash partitions over USB](slides/en/out/09-computer.png)
 
-The recovery also offers a read-only MCP diagnostic service. A computer connected over USB uses ADB stdio to query the version, device, slots, partition names and update state. It opens no network port and has no erase or flash tool. See the [MCP guide](docs/en/mcp.md) for connection details and available tools.
+The recovery also offers a read-only MCP diagnostic service. Find it on the phone under **Settings → Debugging → MCP**. A computer connected over USB uses ADB stdio to query the version, device, slots, partition names and update state. It opens no network port and has no erase or flash tool. See the [MCP guide](docs/en/mcp.md) for connection details and available tools.
 
 ### Wiping data
 
@@ -102,6 +102,7 @@ The recovery also offers a read-only MCP diagnostic service. A computer connecte
 
 - Reboot to system, recovery, fastboot, bootloader or EDL, and switch slots
 - Light and dark themes
+- Choose edge gestures or virtual Back/Home buttons, and switch the virtual buttons' left/right order
 - 15 languages: 简体中文, 繁體中文, English, Türkçe, Русский, Українська, Español,
   Português (Brasil), Bahasa Indonesia, Tiếng Việt, Deutsch, Français, Italiano,
   Polski and 日本語. Skyward starts in the system's language where it speaks it,
@@ -130,9 +131,11 @@ These are devices the top-level Skyward upstream lists as supported. They are co
 ## Installing Skyward for PKR110
 
 Skyward needs an unlocked bootloader. Download the `.img` and `SHA256SUMS` from
-[Releases](https://github.com/yibanm/Skyward-for-PKR110/releases). Check the image,
-then flash it to the recovery partition of the slot the phone runs from, with
-the phone in fastboot mode:
+[Releases](https://github.com/yibanm/Skyward-for-PKR110/releases). GitHub normalizes parentheses to periods in the downloaded filename while
+keeping them in the displayed asset label. If your download ends in `.CN01.img`,
+rename it to the parenthesized filename below before checking it.
+After checking the image, flash it to the recovery partition of the slot the
+phone runs from while the phone is in fastboot mode:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -187,6 +190,8 @@ These are upstream-supported devices and versions. They are references only; thi
 - Added a OnePlus Ace 5 Pro build based on the stock recovery image from `PKR110_16.0.5.701(CN01)`.
 - Added a read-only MCP diagnostic service over USB ADB stdio.
 - Fixed diagonal movement stealing left- and right-edge back swipes while retaining vertical scrolling from the edges.
+- Added an MCP entry under Settings → Debugging, a gesture/virtual-button switch and a left/right Back-button layout choice.
+- Changed the maintainer credit on the About page to RichKobe; the recovery remains named Skyward.
 - Kept the parentheses in `PKR110_16.0.5.701(CN01)` in the image filename. Published the uncompressed `.img` and SHA-256 file; the installer and in-recovery updater handle `.img` directly.
 - Pointed the fork, update checks and download links to `Skyward-for-PKR110`.
 
@@ -194,7 +199,7 @@ These are upstream-supported devices and versions. They are references only; thi
 
 **Not implemented:** No PKR110-specific feature gap has been confirmed so far; any confirmed gap will be listed in its release notes.
 
-**Not yet verified:** Boot, display, touch, vibration, the MCP connection and its five read-only tools, decryption, networking, flashing, backup and restore, slot switching and dual boot on this device.
+**Not yet verified:** Boot, display, touch, vibration, the MCP connection and its five read-only tools, virtual-button touch handling, decryption, networking, flashing, backup and restore, slot switching and dual boot on this device.
 
 See the [MCP guide](docs/en/mcp.md) for the computer connection and tools.
 

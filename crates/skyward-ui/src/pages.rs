@@ -66,6 +66,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Decrypt => decrypt(cx),
         Screen::Home => home(cx),
         Screen::Settings => settings(cx),
+        Screen::Mcp => mcp(cx),
         Screen::Reboot => reboot(cx),
         Screen::Wipe => wipe(cx),
         Screen::Mount => mount(cx),
@@ -385,13 +386,39 @@ pub fn settings(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::TIME_ZONE)).icon(ORANGE, Icon::Clock).trail(Trail::Value(s.zone_name())),
     ]);
     out.extend(hits(&general.rows, &[Action::Open(Screen::Language), Action::Open(Screen::TimeZone)]));
-    y = widgets::section(&mut c, t, f, general.bottom, "USB");
+    let navigation_title = l.among("导航方式", "導覽方式", "Navigation");
+    y = widgets::section(&mut c, t, f, general.bottom, navigation_title);
+    let (gestures, buttons, back_left, back_right, arrangement) = if matches!(l, Lang::Hans | Lang::Hant) {
+        ("全面屏手势", "虚拟按键", "返回键在左", "返回键在右", "切换返回键左右位置，适应不同习惯。")
+    } else {
+        ("Gesture navigation", "Virtual buttons", "Back on the left", "Back on the right", "Choose where the Back button sits.")
+    };
+    let mut navigation = vec![
+        Row::new(gestures).trail(Trail::Check(!s.navigation_buttons)),
+        Row::new(buttons).trail(Trail::Check(s.navigation_buttons)),
+    ];
+    let mut navigation_actions = vec![Action::NavigationMode(false), Action::NavigationMode(true)];
+    if s.navigation_buttons {
+        navigation.extend([
+            Row::new(back_left).trail(Trail::Check(!s.back_right)),
+            Row::new(back_right).trail(Trail::Check(s.back_right)),
+        ]);
+        navigation_actions.extend([Action::BackOrder(false), Action::BackOrder(true)]);
+    }
+    let nav = widgets::list(&mut c, t, f, y, &navigation);
+    out.extend(hits(&nav.rows, &navigation_actions));
+    y = widgets::footnote(&mut c, t, f, nav.bottom, arrangement);
+    y = widgets::section(&mut c, t, f, y, "USB");
     let usb = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::settings::FILE_TRANSFER)).icon(BLUE, Icon::Usb).trail(Trail::Switch(s.file_transfer))]);
     out.extend(hits(&usb.rows, &[Action::Toggle(Switch::FileTransfer)]));
     y = widgets::footnote(&mut c, t, f, usb.bottom, l.pick(texts::settings::FILE_TRANSFER_NOTE));
     y = widgets::section(&mut c, t, f, y, l.pick(texts::settings::DEBUGGING));
-    let debug = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal)]);
-    out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal)]));
+    let mcp_note = l.among("电脑端只读诊断", "電腦端唯讀診斷", "Read-only computer diagnostics");
+    let debug = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal),
+        Row::new("MCP").icon(BLUE, Icon::Usb).subtitle(mcp_note),
+    ]);
+    out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal), Action::Open(Screen::Mcp)]));
     y = widgets::section(&mut c, t, f, debug.bottom, l.pick(texts::settings::ABOUT));
     let mut rows = vec![Row::new(l.pick(texts::page::ABOUT)).trail(Trail::Value(VERSION))];
     let mut opens = vec![Action::Open(Screen::About)];
@@ -406,6 +433,47 @@ pub fn settings(cx: &Ctx) -> Frame {
     let about = widgets::list(&mut c, t, f, y, &rows);
     out.extend(hits(&about.rows, &opens));
     Frame::new(t, fit(c, t, about.bottom), out, l.pick(texts::page::SETTINGS), top)
+}
+
+/// The MCP entry point and connection details, shown on the recovery itself.
+pub fn mcp(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let (summary, connection, transport, start, available, tools, safety, read_only) = if matches!(l, Lang::Hans | Lang::Hant) {
+        (
+            "MCP 让电脑上的客户端通过 USB ADB 读取 Recovery 状态。它不是单独的手机应用，也不会在 Recovery 里开启网络服务。",
+            "连接方式",
+            "传输协议",
+            "在电脑上启动",
+            "只读工具",
+            "get_build_info · get_device_info · get_boot_status · list_partitions · get_update_status",
+            "访问范围",
+            "仅查询版本、设备信息、启动槽位、分区名称和系统更新状态；不读取分区内容，也不提供擦除、刷写、恢复备份或重启操作。先让手机进入 Skyward 并连接可信电脑，再由 MCP 客户端运行下方命令。",
+        )
+    } else {
+        (
+            "MCP lets a client on your computer read recovery status over USB ADB. It is not a separate phone app and does not open a network service in recovery.",
+            "Connection",
+            "Transport",
+            "Start on the computer",
+            "Read-only tools",
+            "get_build_info · get_device_info · get_boot_status · list_partitions · get_update_status",
+            "Access",
+            "It only reads the build, device, boot-slot, partition-name and system-update status. It cannot read partition contents, erase, flash, restore backups or reboot. Boot Skyward and connect a trusted computer before running the command below from your MCP client.",
+        )
+    };
+    let intro = widgets::paragraph(&mut c, t, f, top, summary);
+    let connection_top = widgets::section(&mut c, t, f, intro, connection);
+    let bottom = widgets::info_card(&mut c, t, f, connection_top, &[
+        (transport, "stdio".into()),
+        (start, "adb shell /system/bin/recovery mcp".into()),
+    ]);
+    let tools_top = widgets::section(&mut c, t, f, bottom, available);
+    let tools_bottom = widgets::paragraph(&mut c, t, f, tools_top, tools);
+    let safety_top = widgets::section(&mut c, t, f, tools_bottom, safety);
+    let bottom = widgets::paragraph(&mut c, t, f, safety_top, read_only);
+    Frame::new(t, fit(c, t, bottom), Vec::new(), "MCP", top)
 }
 
 /// What the settings page says beside its Skyward update entry: an update
@@ -496,7 +564,7 @@ pub fn mount(cx: &Ctx) -> Frame {
 
 /// Who made the recovery, and who brought it to this phone, as the About
 /// page names them under its version.
-const AUTHOR: &str = "© 2026 Kirk Lin && venti1112";
+const AUTHOR: &str = "© 2026 RichKobe";
 
 /// About this device, modelled on the stock「我的设备」: the wordmark, the
 /// version and its author over a moving colour field, and the summary,

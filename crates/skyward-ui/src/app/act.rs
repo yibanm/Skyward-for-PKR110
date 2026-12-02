@@ -39,6 +39,18 @@ impl App {
                 }
                 return self.arrive_at(s);
             }
+            Action::Home => {
+                if self.screen() != Screen::Home || self.stack.len() > 1 {
+                    self.leave(false);
+                    self.stack = vec![(Screen::Home, 0.0, Focus::Unset)];
+                    self.settle_page();
+                    self.refresh();
+                } else if self.top().1 != 0.0 {
+                    self.top_mut().1 = 0.0;
+                    self.refresh();
+                }
+                return self.arrive_at(Screen::Home);
+            }
             Action::OpenData => return self.open_data(),
             Action::Skip => {
                 if self.screen() == Screen::Decrypt {
@@ -57,6 +69,18 @@ impl App {
             Action::Theme { dark } => {
                 if self.state.dark != dark {
                     self.state.dark = dark;
+                    self.refresh();
+                }
+            }
+            Action::NavigationMode(buttons) => {
+                if self.state.navigation_buttons != buttons {
+                    self.state.navigation_buttons = buttons;
+                    self.refresh();
+                }
+            }
+            Action::BackOrder(right) => {
+                if self.state.back_right != right {
+                    self.state.back_right = right;
                     self.refresh();
                 }
             }

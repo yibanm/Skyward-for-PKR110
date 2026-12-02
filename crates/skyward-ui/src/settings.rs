@@ -55,6 +55,8 @@ pub struct Settings {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    pub navigation_buttons: bool,
+    pub back_right: bool,
     pub install: Install,
     pub backup: Backup,
     pub logs: Logs,
@@ -134,6 +136,8 @@ impl Settings {
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
+            navigation_buttons: state.navigation_buttons,
+            back_right: state.back_right,
             install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery },
             backup: Backup {
                 parts: names(&state.backup, &PARTS),
@@ -196,6 +200,8 @@ impl Settings {
             state.vibration = self.vibration;
         }
         state.file_transfer = self.file_transfer;
+        state.navigation_buttons = self.navigation_buttons;
+        state.back_right = self.back_right;
         state.check_signature = self.install.check_signature;
         state.keep_recovery = self.install.keep_recovery;
         state.backup = picked(&self.backup.parts, &PARTS);
@@ -328,6 +334,8 @@ mod tests {
             vibrate: false,
             vibration: 0.4,
             file_transfer: false,
+            navigation_buttons: true,
+            back_right: true,
             check_signature: true,
             keep_recovery: false,
             backup: [false, true, true, true, false],
@@ -343,6 +351,7 @@ mod tests {
         kept.apply(&mut back);
         assert_eq!(Settings::of(&back), Settings::of(&state));
         assert_eq!((back.lang, back.screen_off, back.time_zone), (Lang::En, 6, zone("America/New_York")));
+        assert_eq!((back.navigation_buttons, back.back_right), (true, true));
         assert!(!back.follow_system_zone);
         assert_eq!(back.system_zone, state.system_zone, "a zone of the system's that the pages do not list");
     }

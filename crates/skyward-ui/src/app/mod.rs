@@ -104,6 +104,8 @@ pub enum Screen {
     Specs,
     /// How long the screen stays on with nothing touched.
     ScreenOff,
+    /// How a computer connects its read-only MCP client over USB ADB.
+    Mcp,
     /// Finding a feature or partition by name, typed on the screen's own
     /// keyboard.
     Search,
@@ -249,6 +251,8 @@ pub enum Confirm {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Open(Screen),
+    /// Return to the recovery home and clear the page history.
+    Home,
     /// Leave the decrypt page for the page it was opened from; the page
     /// the recovery started on, for the home page without keeping it
     /// behind.
@@ -257,6 +261,10 @@ pub enum Action {
     OpenData,
     Back,
     Theme { dark: bool },
+    /// Use gesture navigation (`false`) or virtual Back/Home buttons.
+    NavigationMode(bool),
+    /// Put the virtual Back button on the right (`true`) or left.
+    BackOrder(bool),
     Toggle(Switch),
     RebootTarget(usize),
     /// Choose or leave out what the wipe page erases.

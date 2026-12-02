@@ -152,7 +152,8 @@ impl App {
     }
 
     pub(super) fn max_scroll(&self) -> f32 {
-        (self.height - self.h as f32).max(0.0)
+        let nav = if self.state.navigation_buttons { widgets::navigation_height(&self.theme()) } else { 0.0 };
+        (self.height - (self.h as f32 - nav)).max(0.0)
     }
 
     fn clamp_scroll(&mut self) {
@@ -333,6 +334,10 @@ impl App {
                     widgets::back_cue(out, &t, from_left, cy, s.at(now).0.max(0.0), false);
                 }
             }
+        }
+        if self.state.navigation_buttons {
+            let bar = widgets::navigation_bar(&t, self.state.back_right);
+            out.lay(&bar, 0, (self.h as f32 - bar.h as f32).round() as i32, 1.0);
         }
     }
 
@@ -668,6 +673,7 @@ mod tests {
             Screen::Decrypt,
             Screen::Home,
             Screen::Settings,
+            Screen::Mcp,
             Screen::Reboot,
             Screen::Wipe,
             Screen::Mount,

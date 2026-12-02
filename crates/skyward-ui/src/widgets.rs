@@ -1381,6 +1381,38 @@ pub fn dock_bar(t: &Theme, f: &Fonts, bg: Rgba, labels: &[&str]) -> (Canvas, Vec
     (c, rects)
 }
 
+/// Height of the optional virtual Back/Home controls at the bottom of the
+/// screen, also the page area they keep clear.
+pub fn navigation_height(t: &Theme) -> f32 {
+    t.m.dp(26.0)
+}
+
+/// The hit areas of Back and Home in the virtual navigation bar.
+pub fn navigation_buttons(t: &Theme, back_right: bool) -> (Rect, Rect) {
+    let half = t.m.w as f32 / 2.0;
+    let (left, right) = (Rect::new(0.0, 0.0, half, navigation_height(t)), Rect::new(half, 0.0, half, navigation_height(t)));
+    if back_right { (right, left) } else { (left, right) }
+}
+
+/// A two-button Back/Home bar. Its controls replace the edge gesture and
+/// leave the same bottom inset used by the on-screen keyboards.
+pub fn navigation_bar(t: &Theme, back_right: bool) -> Canvas {
+    let height = navigation_height(t);
+    let mut c = Canvas::filled(t.m.w, height.ceil() as u32, t.pal.bg);
+    let (back, home) = navigation_buttons(t, back_right);
+    let stroke = t.m.dp(1.7);
+    let cy = height / 2.0;
+    let back_x = back.centre().0;
+    let home_x = home.centre().0;
+    let size = t.m.dp(6.0);
+    let ink = t.pal.value;
+    c.line(back_x + size * 0.65, cy - size, back_x - size * 0.45, cy, stroke, ink);
+    c.line(back_x - size * 0.45, cy, back_x + size * 0.65, cy + size, stroke, ink);
+    c.line(back_x - size * 0.45, cy, back_x + size * 1.0, cy, stroke, ink);
+    c.stroke_circle(home_x, cy, t.m.dp(6.4), stroke, ink);
+    c
+}
+
 /// A card holding text being typed, with the cursor after it; text too long
 /// for the card shows its end, where the cursor is. Returns where the card
 /// ends, and the cursor.
