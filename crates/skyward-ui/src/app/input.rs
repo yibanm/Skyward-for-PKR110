@@ -647,6 +647,7 @@ mod tests {
         let y = 1600.0;
         app.touch(Touch::Down(10.0, y), &f, 0);
         app.touch(Touch::Move(10.0 + m.dp(15.0), y + m.dp(30.0)), &f, 8);
+        app.touch(Touch::Move(10.0 + m.dp(45.0), y + m.dp(30.0)), &f, 12);
         app.touch(Touch::Move(10.0 + m.dp(BACK_SWIPE_DP + 8.0), y + m.dp(30.0)), &f, 16);
         app.touch(Touch::Up, &f, 32);
         assert_eq!(app.screen(), Screen::Home);
@@ -660,6 +661,7 @@ mod tests {
         let y = 1600.0;
         app.touch(Touch::Down(m.w as f32 - 10.0, y), &f, 0);
         app.touch(Touch::Move(m.w as f32 - 10.0 - m.dp(15.0), y + m.dp(30.0)), &f, 8);
+        app.touch(Touch::Move(m.w as f32 - 10.0 - m.dp(45.0), y + m.dp(30.0)), &f, 12);
         app.touch(Touch::Move(m.w as f32 - 10.0 - m.dp(BACK_SWIPE_DP + 8.0), y + m.dp(30.0)), &f, 16);
         app.touch(Touch::Up, &f, 32);
         assert_eq!(app.screen(), Screen::Home);
