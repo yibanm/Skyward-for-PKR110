@@ -8,6 +8,8 @@ use std::io::{BufRead, Write};
 #[cfg(target_os = "android")]
 use std::path::Path;
 
+pub mod lan;
+
 const PROTOCOL: &str = "2025-11-25";
 const SUPPORTED_PROTOCOLS: [&str; 3] = [PROTOCOL, "2025-06-18", "2025-03-26"];
 
@@ -173,7 +175,7 @@ fn device_config() -> Result<skyward_config::DeviceConfig> {
 }
 
 #[cfg(target_os = "android")]
-fn read_only_tool(name: &str) -> Result<Value> {
+pub fn read_only_tool(name: &str) -> Result<Value> {
     match name {
         "get_build_info" => {
             let config = device_config()?;

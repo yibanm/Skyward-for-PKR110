@@ -18,6 +18,7 @@ skyward-config = { path = "../skyward-config" }
 skyward-block = { path = "../skyward-block" }
 skyward-vab = { path = "../skyward-vab" }
 serde_json = "1.0.154"
+gif = "0.14.1"
 skyward-modules = { path = "../skyward-modules" }
 skyward-info = { path = "../skyward-info" }
 skyward-install = { path = "../skyward-install" }

@@ -5,7 +5,7 @@
 //! a time zone by its name in the tz database, a part or a place by its
 //! name, so a later version that lists them otherwise reads them the same.
 
-use crate::app::{Place, State, SystemZone, SCREEN_OFF, TIME_ZONES};
+use crate::app::{FileRoot, FileSort, Place, State, SystemZone, SCREEN_OFF, TIME_ZONES};
 use crate::Lang;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -55,8 +55,17 @@ pub struct Settings {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    pub screenshot_ball: bool,
+    pub screenshot_ball_x: f32,
+    pub screenshot_ball_y: f32,
+    pub remember_wlan: bool,
+    pub wlan_networks: Vec<crate::app::SavedNetwork>,
     pub navigation_buttons: bool,
     pub back_right: bool,
+    pub file_root: String,
+    pub file_sort: String,
+    pub file_sort_descending: bool,
+    pub file_favorites: Vec<String>,
     pub install: Install,
     pub backup: Backup,
     pub logs: Logs,
@@ -136,8 +145,22 @@ impl Settings {
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
+            screenshot_ball: state.screenshot_ball,
+            screenshot_ball_x: state.screenshot_ball_x,
+            screenshot_ball_y: state.screenshot_ball_y,
+            remember_wlan: state.remember_wlan,
+            wlan_networks: if state.remember_wlan { state.wlan_saved.clone() } else { Vec::new() },
             navigation_buttons: state.navigation_buttons,
             back_right: state.back_right,
+            file_root: state.file_root.path().to_string(),
+            file_sort: match state.file_sort {
+                FileSort::Name => "name",
+                FileSort::Size => "size",
+                FileSort::Modified => "modified",
+                FileSort::Type => "type",
+            }.to_string(),
+            file_sort_descending: state.file_sort_descending,
+            file_favorites: state.file_favorites.clone(),
             install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery },
             backup: Backup {
                 parts: names(&state.backup, &PARTS),
@@ -200,8 +223,33 @@ impl Settings {
             state.vibration = self.vibration;
         }
         state.file_transfer = self.file_transfer;
+        state.screenshot_ball = self.screenshot_ball;
+        if (0.0..=1.0).contains(&self.screenshot_ball_x) {
+            state.screenshot_ball_x = self.screenshot_ball_x;
+        }
+        if (0.0..=1.0).contains(&self.screenshot_ball_y) {
+            state.screenshot_ball_y = self.screenshot_ball_y;
+        }
+        state.remember_wlan = self.remember_wlan;
+        state.wlan_saved = if self.remember_wlan { self.wlan_networks.iter().filter(|network| network.security().is_some()).cloned().collect() } else { Vec::new() };
         state.navigation_buttons = self.navigation_buttons;
         state.back_right = self.back_right;
+        state.file_root = match self.file_root.as_str() {
+            FileRoot::USER_PATH => FileRoot::User,
+            FileRoot::SYSTEM_PATH => FileRoot::System,
+            _ => state.file_root,
+        };
+        state.file_sort = match self.file_sort.as_str() {
+            "size" => FileSort::Size,
+            "modified" => FileSort::Modified,
+            "type" => FileSort::Type,
+            _ => FileSort::Name,
+        };
+        state.file_sort_descending = self.file_sort_descending;
+        state.file_favorites = self.file_favorites.iter().filter(|path| {
+            let path = std::path::Path::new(path.as_str());
+            path.is_absolute() && !path.components().any(|part| matches!(part, std::path::Component::ParentDir))
+        }).cloned().collect();
         state.check_signature = self.install.check_signature;
         state.keep_recovery = self.install.keep_recovery;
         state.backup = picked(&self.backup.parts, &PARTS);

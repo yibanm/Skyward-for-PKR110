@@ -173,6 +173,7 @@ impl App {
         if charge > 0.0 {
             self.compose_charging(out, f, info, charge, now);
         }
+        self.paint_capture(out, f);
         out.dim(self.curtain.level(now));
     }
 

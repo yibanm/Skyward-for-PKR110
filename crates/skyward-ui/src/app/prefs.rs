@@ -18,6 +18,11 @@ pub enum Switch {
     Vibrate,
     /// Offer internal storage to a computer over USB.
     FileTransfer,
+    /// Show the movable screenshot shortcut.
+    Mcp,
+    ScreenshotBall,
+    /// Remember Wi-Fi networks chosen in this recovery.
+    RememberWlan,
     /// Compress a backup.
     Compress,
     /// Read a backup back once it is written.

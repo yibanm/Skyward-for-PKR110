@@ -38,6 +38,70 @@ pub enum FileOp {
     Move,
 }
 
+/// Which file entries come first in the recovery's file manager.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FileSort {
+    #[default]
+    Name,
+    Size,
+    Modified,
+    Type,
+}
+
+/// The starting folder available from the file manager's location page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FileRoot {
+    #[default]
+    User,
+    System,
+}
+
+impl FileRoot {
+    pub const USER_PATH: &'static str = "/storage/emulated/0/";
+    pub const SYSTEM_PATH: &'static str = "/";
+
+    pub fn path(self) -> &'static str {
+        match self {
+            FileRoot::User => Self::USER_PATH,
+            FileRoot::System => Self::SYSTEM_PATH,
+        }
+    }
+}
+
+pub(crate) fn sort_entries(entries: &mut [FileRow], by: FileSort, descending: bool) {
+    entries.sort_by(|a, b| {
+        let a_folder = matches!(a.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. });
+        let b_folder = matches!(b.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. });
+        b_folder.cmp(&a_folder).then_with(|| {
+            let order = match by {
+                FileSort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                FileSort::Size => a.size.cmp(&b.size),
+                FileSort::Modified => a.modified.cmp(&b.modified),
+                FileSort::Type => file_type_order(&a.name).cmp(&file_type_order(&b.name)),
+            };
+            if descending { order.reverse() } else { order }
+        }).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+}
+
+fn file_type_order(name: &str) -> u8 {
+    match crate::files::file_type(name) {
+        crate::files::FileType::Archive => 0,
+        crate::files::FileType::DiskImage => 1,
+        crate::files::FileType::Picture => 2,
+        crate::files::FileType::Video => 3,
+        crate::files::FileType::Audio => 4,
+        crate::files::FileType::Package => 5,
+        crate::files::FileType::Text => 6,
+        crate::files::FileType::Code => 7,
+        crate::files::FileType::Document => 8,
+        crate::files::FileType::Spreadsheet => 9,
+        crate::files::FileType::Presentation => 10,
+        crate::files::FileType::Pdf => 11,
+        crate::files::FileType::Other => 12,
+    }
+}
+
 /// An entry picked to copy or move, while the file manager looks for the
 /// folder it goes to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,6 +268,28 @@ pub(super) fn file_name(path: &str) -> Option<String> {
 }
 
 impl App {
+    pub(super) fn resort_files(&mut self) {
+        if let Ok(entries) = &mut self.state.files.entries {
+            sort_entries(entries, self.state.file_sort, self.state.file_sort_descending);
+        }
+        for page in &mut self.stack {
+            if page.0 == Screen::Files {
+                page.1 = 0.0;
+                page.2 = Focus::Unset;
+            }
+        }
+        self.refresh();
+    }
+
+    pub(super) fn open_file_location(&mut self, path: String, now: u64) -> Vec<Effect> {
+        while matches!(self.screen(), Screen::FileRoot | Screen::FileTools | Screen::FileSort) && self.stack.len() > 1 {
+            self.back(now);
+        }
+        self.state.files = Folder::new(&path);
+        self.refresh();
+        vec![Effect::ReadDir(path)]
+    }
+
     /// Open what can be done with entry `i` of the folder shown, held long
     /// enough to, with a tap of the motor.
     pub(super) fn held_entry(&mut self, i: usize) -> Vec<Effect> {
@@ -339,6 +425,12 @@ impl App {
     /// gone back up to shows where it was left, as the stock file manager
     /// does; any other starts from its top.
     fn show_folder(&mut self, screen: Screen, folder: String, files: Result<Vec<FileRow>, String>, listed: i64) {
+        let mut files = files;
+        if screen == Screen::Files {
+            if let Ok(entries) = &mut files {
+                sort_entries(entries, self.state.file_sort, self.state.file_sort_descending);
+            }
+        }
         let left = &self.state.folder(screen).path;
         if folder != *left && self.screen() == screen {
             // Climbing out of a folder, the keys come back to it; any other

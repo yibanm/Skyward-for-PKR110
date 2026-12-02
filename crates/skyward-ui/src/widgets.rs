@@ -1105,6 +1105,8 @@ pub fn back_held(c: &mut Canvas, t: &Theme) {
 /// What the round button at the right end of the bar shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glyph {
+    Options,
+    Paste,
     /// A prompt and a cursor: a terminal.
     Terminal,
     /// A tick: keep what was done.
@@ -1143,6 +1145,19 @@ fn glyph_at(c: &mut Canvas, t: &Theme, glyph: Glyph, dx: f32, dy: f32, color: Rg
     let at = |x: f32, y: f32| (cx + m.dp(x), cy + m.dp(y));
     let mut stroke = |(x0, y0): (f32, f32), (x1, y1): (f32, f32)| c.line(x0, y0, x1, y1, sw, color);
     match glyph {
+        Glyph::Paste => {
+            stroke(at(-7.0, -7.0), at(-7.0, 8.0));
+            stroke(at(-7.0, 8.0), at(7.0, 8.0));
+            stroke(at(7.0, 8.0), at(7.0, -7.0));
+            stroke(at(-3.0, -8.0), at(3.0, -8.0));
+            stroke(at(-7.0, -7.0), at(-3.0, -7.0));
+            stroke(at(3.0, -7.0), at(7.0, -7.0));
+        }
+        Glyph::Options => {
+            for dy in [-6.0, 0.0, 6.0] {
+                stroke(at(-8.0, dy), at(8.0, dy));
+            }
+        }
         Glyph::Terminal => {
             stroke(at(-8.0, -6.0), at(-2.0, 0.0));
             stroke(at(-2.0, 0.0), at(-8.0, 6.0));
@@ -1384,13 +1399,13 @@ pub fn dock_bar(t: &Theme, f: &Fonts, bg: Rgba, labels: &[&str]) -> (Canvas, Vec
 /// Height of the optional virtual Back/Home controls at the bottom of the
 /// screen, also the page area they keep clear.
 pub fn navigation_height(t: &Theme) -> f32 {
-    t.m.dp(26.0)
+    t.m.dp(72.0)
 }
 
 /// The hit areas of Back and Home in the virtual navigation bar.
 pub fn navigation_buttons(t: &Theme, back_right: bool) -> (Rect, Rect) {
     let half = t.m.w as f32 / 2.0;
-    let (left, right) = (Rect::new(0.0, 0.0, half, navigation_height(t)), Rect::new(half, 0.0, half, navigation_height(t)));
+    let (left, right) = (Rect::new(0.0, t.m.dp(4.0), half, t.m.dp(48.0)), Rect::new(half, t.m.dp(4.0), half, t.m.dp(48.0)));
     if back_right { (right, left) } else { (left, right) }
 }
 
@@ -1401,7 +1416,7 @@ pub fn navigation_bar(t: &Theme, back_right: bool) -> Canvas {
     let mut c = Canvas::filled(t.m.w, height.ceil() as u32, t.pal.bg);
     let (back, home) = navigation_buttons(t, back_right);
     let stroke = t.m.dp(1.7);
-    let cy = height / 2.0;
+    let cy = back.centre().1;
     let back_x = back.centre().0;
     let home_x = home.centre().0;
     let size = t.m.dp(6.0);

@@ -5,12 +5,35 @@ use super::*;
 
 /// A password typed, which what is printed of it leaves out: the recovery
 /// prints each effect the pages ask for.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct Secret(pub String);
 
 impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Secret({} characters)", self.0.chars().count())
+    }
+}
+
+/// Credentials are written only when saving is enabled and joining succeeds.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SavedNetwork {
+    pub ssid: Vec<u8>,
+    pub name: String,
+    pub security: String,
+    pub credential: Secret,
+}
+
+impl SavedNetwork {
+    pub fn security(&self) -> Option<Security> {
+        match self.security.as_str() {
+            "Open" => Some(Security::Open),
+            "Owe" => Some(Security::Owe),
+            "Psk" => Some(Security::Psk),
+            "Sae" => Some(Security::Sae),
+            "PskSae" => Some(Security::PskSae),
+            _ => None,
+        }
     }
 }
 
@@ -50,12 +73,29 @@ pub(super) fn refused(l: Lang, security: Security, password: &str) -> Option<&'s
 
 impl App {
     /// How the WLAN stands, as the runtime last told it.
+    pub fn remember_join(&mut self, ssid: &[u8], name: &str, security: Security, credential: &Secret) {
+        self.state.wlan_pending = self.state.remember_wlan.then(|| SavedNetwork {
+            ssid: ssid.to_vec(), name: name.into(), security: format!("{security:?}"), credential: credential.clone(),
+        });
+    }
+
     pub fn set_wlan(&mut self, w: Wlan) {
+        if let Some(joined) = &w.joined {
+            if matches!(joined.stage, Joining::Connected(_)) {
+                if let Some(pending) = self.state.wlan_pending.take().filter(|network| network.ssid == joined.ssid && self.state.remember_wlan) {
+                    self.state.wlan_saved.retain(|network| network.ssid != pending.ssid);
+                    self.state.wlan_saved.push(pending);
+                }
+            } else if joined.stage == Joining::WrongPassword {
+                self.state.wlan_saved.retain(|network| network.ssid != joined.ssid);
+                self.state.wlan_pending = None;
+            }
+        }
         if self.state.wlan.as_ref() == Some(&w) {
             return;
         }
         self.state.wlan = Some(w);
-        if matches!(self.screen(), Screen::Home | Screen::Wlan | Screen::WlanNetwork | Screen::Update | Screen::SkywardUpdate) {
+        if matches!(self.screen(), Screen::Home | Screen::Wlan | Screen::WlanNetwork | Screen::Update | Screen::SkywardUpdate | Screen::Mcp) {
             self.refresh();
         }
         // The status bar shows the network joined over every page.

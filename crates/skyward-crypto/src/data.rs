@@ -30,6 +30,7 @@ pub const MAPPED: &str = "userdata";
 /// phone shows them to apps.
 pub const SHARED_STORAGE: &str = "/data/media";
 pub const SDCARD: &str = "/sdcard";
+pub const EMULATED_OWNER: &str = "/storage/emulated/0";
 
 /// The phone's owner, the first of its users.
 const OWNER: u32 = 0;
@@ -162,17 +163,20 @@ pub fn reach_unmounted(keys: Option<&KeyMint>) -> Result<Reached> {
 
 /// Show the owner's shared storage at /sdcard; shown already, it stays.
 fn show_owner_storage() -> Result<()> {
-    let at = Path::new(SDCARD);
-    if mount::is_mount_point(at)? {
-        return Ok(());
+    let source = Path::new(SHARED_STORAGE).join(OWNER.to_string());
+    for path in [SDCARD, EMULATED_OWNER] {
+        let at = Path::new(path);
+        if !mount::is_mount_point(at)? {
+            mount::bind(&source, at)?;
+        }
     }
-    mount::bind(&Path::new(SHARED_STORAGE).join(OWNER.to_string()), at)
+    Ok(())
 }
 
 /// Close what opening the partition opened, where the recovery opened it:
 /// /sdcard, the partition's mount, and the device it is read through.
 pub fn close() -> Result<()> {
-    for at in [SDCARD, MOUNT] {
+    for at in [EMULATED_OWNER, SDCARD, MOUNT] {
         if mount::is_mount_point(Path::new(at))? {
             mount::umount(Path::new(at))?;
         }

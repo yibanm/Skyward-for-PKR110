@@ -38,6 +38,7 @@ mod act;
 mod backup;
 mod decrypt;
 mod draw;
+mod capture;
 mod entry;
 mod filesystem;
 mod frame;
@@ -106,6 +107,10 @@ pub enum Screen {
     ScreenOff,
     /// How a computer connects its read-only MCP client over USB ADB.
     Mcp,
+    /// Choose gesture or virtual navigation.
+    Navigation,
+    /// Choose which side the virtual Back button uses.
+    VirtualNavigation,
     /// Finding a feature or partition by name, typed on the screen's own
     /// keyboard.
     Search,
@@ -119,6 +124,12 @@ pub enum Screen {
     /// Tools for the experienced: files, a terminal, the logs.
     Advanced,
     Files,
+    /// File manager locations, sorting and favourites.
+    FileTools,
+    /// File list sort options.
+    FileSort,
+    /// The file manager's starting folder.
+    FileRoot,
     /// One file, and what can be done with it.
     FileInfo,
     /// The permission bits of the entry the file page shows, a switch each.
@@ -265,6 +276,16 @@ pub enum Action {
     NavigationMode(bool),
     /// Put the virtual Back button on the right (`true`) or left.
     BackOrder(bool),
+    CopyMcp(bool),
+    PasteClipboard,
+    CaptureMenu,
+    CaptureScreenshot,
+    CaptureGif,
+    SetFileSort(FileSort),
+    ToggleFileSortDirection,
+    SetFileRoot(FileRoot),
+    ToggleFavorite,
+    OpenFavorite(usize),
     Toggle(Switch),
     RebootTarget(usize),
     /// Choose or leave out what the wipe page erases.
@@ -472,6 +493,8 @@ pub enum Effect {
     /// open, and otherwise held until it is, telling how it went with
     /// [`App::screenshot_saved`].
     Screenshot { storage: bool },
+    RecordGif(bool),
+    Mcp(bool),
     /// Offer internal storage to a computer over USB, or stop.
     FileTransfer(bool),
     /// Start receiving a package over USB.
@@ -662,6 +685,7 @@ pub enum Effect {
 
 enum Drag {
     Idle,
+    Capture { x: f32, y: f32, at: u64, moving: bool },
     /// Finger down and not yet past the touch slop. `edge` is set when the
     /// press began at a screen edge (true for the left one).
     /// `at` is when it came down: held long enough over an entry of the file
@@ -1390,6 +1414,7 @@ impl App {
         let darkens = self.row_press.map(|p| p.rise).filter(|&rise| rise > now);
         let easing = self.bright.moving(now).then_some(now + BACKLIGHT_STEP_MS);
         let held = match self.drag {
+            Drag::Capture { at, moving: false, .. } => Some(at + 350),
             Drag::Press { action: Some(Action::OpenEntry(_)), at, .. } => Some(at + LONG_PRESS_MS),
             _ => None,
         };
@@ -1446,6 +1471,13 @@ impl App {
         {
             self.button = Some((key, Press::Spent));
             fx.extend(self.held_entry(i));
+        }
+        if let Drag::Capture { x, y, at, moving: false } = self.drag
+            && now >= at + 350
+        {
+            self.drag = Drag::Capture { x, y, at, moving: true };
+            self.state.capture_menu = false;
+            self.dirty = true;
         }
         let active = *self.active.get_or_insert(now);
         if let (true, Some(after)) = (self.display_on, SCREEN_OFF[self.state.screen_off]) {

@@ -78,6 +78,59 @@ impl App {
                     self.refresh();
                 }
             }
+            Action::CopyMcp(key) => {
+                let text = if key { self.state.mcp_key.0.clone() } else { self.state.mcp_address.clone().unwrap_or_default() };
+                if !text.is_empty() {
+                    self.state.clipboard = Secret(text);
+                    self.say(l.among("已复制到 Recovery 剪贴板", "已複製到 Recovery 剪貼簿", "Copied to Recovery clipboard"), now);
+                }
+            }
+            Action::PasteClipboard => {
+                if self.screen() == Screen::Terminal {
+                    return vec![Effect::TermInput(self.state.clipboard.0.clone().into_bytes())];
+                }
+            }
+            Action::Toggle(Switch::Mcp) => return vec![Effect::Mcp(!self.state.mcp_enabled)],
+            Action::SetFileSort(sort) => {
+                self.state.file_sort = sort;
+                self.resort_files();
+            }
+            Action::ToggleFileSortDirection => {
+                self.state.file_sort_descending.toggle();
+                self.resort_files();
+            }
+            Action::SetFileRoot(root) => {
+                self.state.file_root = root;
+                return self.open_file_location(root.path().into(), now);
+            }
+            Action::ToggleFavorite => {
+                let path = self.state.files.path.clone();
+                if let Some(at) = self.state.file_favorites.iter().position(|p| p.trim_end_matches('/') == path.trim_end_matches('/')) {
+                    self.state.file_favorites.remove(at);
+                } else {
+                    self.state.file_favorites.push(path);
+                }
+                self.refresh();
+            }
+            Action::OpenFavorite(at) => {
+                if let Some(path) = self.state.file_favorites.get(at).cloned() {
+                    return self.open_file_location(path, now);
+                }
+            }
+            Action::CaptureMenu => {
+                self.state.capture_menu.toggle();
+                self.dirty = true;
+            }
+            Action::CaptureScreenshot => {
+                self.state.capture_menu = false;
+                self.dirty = true;
+                return vec![Effect::Screenshot { storage: self.state.data.storage_open() }];
+            }
+            Action::CaptureGif => {
+                self.state.capture_menu = false;
+                self.dirty = true;
+                return vec![Effect::RecordGif(!self.state.gif_recording)];
+            }
             Action::NavigationMode(buttons) => {
                 if self.state.navigation_buttons != buttons {
                     self.state.navigation_buttons = buttons;
@@ -114,16 +167,25 @@ impl App {
                 let on = match switch {
                     Switch::Vibrate => &mut self.state.vibrate,
                     Switch::FileTransfer => &mut self.state.file_transfer,
+                    Switch::ScreenshotBall => &mut self.state.screenshot_ball,
+                    Switch::RememberWlan => &mut self.state.remember_wlan,
                     Switch::Compress => &mut self.state.compress,
                     Switch::Verify => &mut self.state.verify,
                     Switch::Signature => &mut self.state.check_signature,
                     Switch::KeepRecovery => &mut self.state.keep_recovery,
                     Switch::ShowPassword => &mut self.state.show_password,
-                    Switch::Wlan | Switch::SystemTimeZone => unreachable!("the switch is turned above"),
+                    Switch::Wlan | Switch::Mcp | Switch::SystemTimeZone => unreachable!("the switch is turned above"),
                 };
                 *on = !*on;
                 let now_on = *on;
                 self.refresh();
+                if switch == Switch::RememberWlan && !now_on {
+                    self.state.wlan_saved.clear();
+                    self.state.wlan_pending = None;
+                }
+                if switch == Switch::ScreenshotBall {
+                    self.state.capture_menu = false;
+                }
                 if switch == Switch::FileTransfer {
                     return vec![Effect::FileTransfer(now_on)];
                 }
@@ -515,6 +577,10 @@ impl App {
                 }
             }
             Action::JoinNetwork(i) => {
+                let network = self.state.wlan.as_ref().and_then(|wlan| wlan.networks.get(i));
+                if let Some((network, saved)) = network.and_then(|network| self.state.wlan_saved.iter().find(|saved| saved.ssid == network.ssid).map(|saved| (network, saved))) {
+                    return vec![Effect::JoinWlan { ssid: network.ssid.clone(), name: network.name.clone(), security: network.security, password: saved.credential.clone() }];
+                }
                 let w = self.state.wlan.as_ref().expect("networks show on a phone whose WLAN is brought up");
                 // A scan may have changed the list since the page was drawn.
                 let Some(network) = w.networks.get(i).cloned() else { return Vec::new() };

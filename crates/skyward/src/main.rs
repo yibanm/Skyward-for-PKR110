@@ -23,6 +23,8 @@ mod keys;
 mod merge;
 #[cfg(any(target_os = "android", test))]
 mod mcp;
+#[cfg(any(target_os = "android", test))]
+mod recording;
 #[cfg(target_os = "android")]
 mod modules;
 #[cfg(target_os = "android")]

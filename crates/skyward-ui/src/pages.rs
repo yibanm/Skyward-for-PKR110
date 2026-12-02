@@ -1,5 +1,5 @@
 use crate::app::{
-    Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
+    Action, BackupAt, BackupEnd, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind, FileRoot, FileSort,
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Region, Rows,
     ModuleStage, Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink,
     Wanted, Wipe,
@@ -76,6 +76,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::About => about(cx),
         Screen::Specs => specs(cx),
         Screen::ScreenOff => screen_off(cx),
+        Screen::Navigation => navigation(cx),
+        Screen::VirtualNavigation => virtual_navigation(cx),
         Screen::Search => search(cx),
         Screen::Backup => backup(cx),
         Screen::Restore => restore(cx),
@@ -83,6 +85,9 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::BackupJob => backup_job(cx),
         Screen::Advanced => advanced(cx),
         Screen::Files => files(cx),
+        Screen::FileTools => file_tools(cx),
+        Screen::FileSort => file_sort(cx),
+        Screen::FileRoot => file_root(cx),
         Screen::FileInfo => file_info(cx),
         Screen::Permissions => permissions(cx),
         Screen::Editor => editor(cx),
@@ -386,37 +391,33 @@ pub fn settings(cx: &Ctx) -> Frame {
         Row::new(l.pick(texts::page::TIME_ZONE)).icon(ORANGE, Icon::Clock).trail(Trail::Value(s.zone_name())),
     ]);
     out.extend(hits(&general.rows, &[Action::Open(Screen::Language), Action::Open(Screen::TimeZone)]));
-    let navigation_title = l.among("导航方式", "導覽方式", "Navigation");
-    y = widgets::section(&mut c, t, f, general.bottom, navigation_title);
-    let (gestures, buttons, back_left, back_right, arrangement) = if matches!(l, Lang::Hans | Lang::Hant) {
-        ("全面屏手势", "虚拟按键", "返回键在左", "返回键在右", "切换返回键左右位置，适应不同习惯。")
+    y = widgets::section(&mut c, t, f, general.bottom, l.among("导航方式", "導覽方式", "Navigation"));
+    let navigation_value = if s.navigation_buttons {
+        l.among("虚拟按键", "虛擬按鍵", "Virtual buttons")
     } else {
-        ("Gesture navigation", "Virtual buttons", "Back on the left", "Back on the right", "Choose where the Back button sits.")
+        l.among("全面屏手势", "全螢幕手勢", "Gesture navigation")
     };
-    let mut navigation = vec![
-        Row::new(gestures).trail(Trail::Check(!s.navigation_buttons)),
-        Row::new(buttons).trail(Trail::Check(s.navigation_buttons)),
-    ];
-    let mut navigation_actions = vec![Action::NavigationMode(false), Action::NavigationMode(true)];
-    if s.navigation_buttons {
-        navigation.extend([
-            Row::new(back_left).trail(Trail::Check(!s.back_right)),
-            Row::new(back_right).trail(Trail::Check(s.back_right)),
-        ]);
-        navigation_actions.extend([Action::BackOrder(false), Action::BackOrder(true)]);
-    }
-    let nav = widgets::list(&mut c, t, f, y, &navigation);
-    out.extend(hits(&nav.rows, &navigation_actions));
-    y = widgets::footnote(&mut c, t, f, nav.bottom, arrangement);
-    y = widgets::section(&mut c, t, f, y, "USB");
+    let nav = widgets::list(&mut c, t, f, y, &[Row::new(l.among("导航方式", "導覽方式", "Navigation")).trail(Trail::Value(navigation_value))]);
+    out.extend(hits(&nav.rows, &[Action::Open(Screen::Navigation)]));
+    y = widgets::section(&mut c, t, f, nav.bottom, l.among("快捷操作", "快速操作", "Shortcuts"));
+    let shortcuts = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.among("截屏悬浮球", "截圖浮動球", "Screenshot button")).subtitle(l.among("点按截屏，长按拖动；拖到底部删除区可关闭", "點按截圖，長按拖動；拖到底部刪除區可關閉", "Tap to capture; drag to move or remove it.")).trail(Trail::Switch(s.screenshot_ball)),
+    ]);
+    out.extend(hits(&shortcuts.rows, &[Action::Toggle(Switch::ScreenshotBall)]));
+    y = widgets::section(&mut c, t, f, shortcuts.bottom, l.among("Wi-Fi", "Wi-Fi", "Wi-Fi"));
+    let wlan_settings = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.among("保存已连接的网络", "保存已連線的網路", "Remember joined networks")).subtitle(l.among("关闭后，新连接只在本次 Recovery 会话中使用", "關閉後，新連線只在本次 Recovery 工作階段使用", "When off, new connections last only for this recovery session.")).trail(Trail::Switch(s.remember_wlan)),
+    ]);
+    out.extend(hits(&wlan_settings.rows, &[Action::Toggle(Switch::RememberWlan)]));
+    y = widgets::section(&mut c, t, f, wlan_settings.bottom, "USB");
     let usb = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::settings::FILE_TRANSFER)).icon(BLUE, Icon::Usb).trail(Trail::Switch(s.file_transfer))]);
     out.extend(hits(&usb.rows, &[Action::Toggle(Switch::FileTransfer)]));
     y = widgets::footnote(&mut c, t, f, usb.bottom, l.pick(texts::settings::FILE_TRANSFER_NOTE));
     y = widgets::section(&mut c, t, f, y, l.pick(texts::settings::DEBUGGING));
-    let mcp_note = l.among("电脑端只读诊断", "電腦端唯讀診斷", "Read-only computer diagnostics");
+    let mcp_note = l.among("局域网只读诊断", "區域網路唯讀診斷", "LAN read-only diagnostics");
     let debug = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(texts::page::TERMINAL)).icon(SLATE, Icon::Terminal),
-        Row::new("MCP").icon(BLUE, Icon::Usb).subtitle(mcp_note),
+        Row::new("MCP").icon(BLUE, Icon::Wlan).subtitle(mcp_note),
     ]);
     out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal), Action::Open(Screen::Mcp)]));
     y = widgets::section(&mut c, t, f, debug.bottom, l.pick(texts::settings::ABOUT));
@@ -435,45 +436,170 @@ pub fn settings(cx: &Ctx) -> Frame {
     Frame::new(t, fit(c, t, about.bottom), out, l.pick(texts::page::SETTINGS), top)
 }
 
-/// The MCP entry point and connection details, shown on the recovery itself.
-pub fn mcp(cx: &Ctx) -> Frame {
-    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+/// The first navigation level: pick a mode, then open button placement as
+/// a separate page when virtual buttons are enabled.
+pub fn navigation(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let mut c = long_page(cx);
     let top = t.m.content_top;
-    let (summary, connection, transport, start, available, tools, safety, read_only) = if matches!(l, Lang::Hans | Lang::Hant) {
-        (
-            "MCP 让电脑上的客户端通过 USB ADB 读取 Recovery 状态。它不是单独的手机应用，也不会在 Recovery 里开启网络服务。",
-            "连接方式",
-            "传输协议",
-            "在电脑上启动",
-            "只读工具",
-            "get_build_info · get_device_info · get_boot_status · list_partitions · get_update_status",
-            "访问范围",
-            "仅查询版本、设备信息、启动槽位、分区名称和系统更新状态；不读取分区内容，也不提供擦除、刷写、恢复备份或重启操作。先让手机进入 Skyward 并连接可信电脑，再由 MCP 客户端运行下方命令。",
-        )
-    } else {
-        (
-            "MCP lets a client on your computer read recovery status over USB ADB. It is not a separate phone app and does not open a network service in recovery.",
-            "Connection",
-            "Transport",
-            "Start on the computer",
-            "Read-only tools",
-            "get_build_info · get_device_info · get_boot_status · list_partitions · get_update_status",
-            "Access",
-            "It only reads the build, device, boot-slot, partition-name and system-update status. It cannot read partition contents, erase, flash, restore backups or reboot. Boot Skyward and connect a trusted computer before running the command below from your MCP client.",
-        )
-    };
-    let intro = widgets::paragraph(&mut c, t, f, top, summary);
-    let connection_top = widgets::section(&mut c, t, f, intro, connection);
-    let bottom = widgets::info_card(&mut c, t, f, connection_top, &[
-        (transport, "stdio".into()),
-        (start, "adb shell /system/bin/recovery mcp".into()),
+    let mut y = widgets::section(&mut c, t, f, top, l.among("导航模式", "導覽模式", "Navigation mode"));
+    let modes = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.among("全面屏手势", "全螢幕手勢", "Gesture navigation")).subtitle(l.among("从屏幕边缘滑动返回", "從螢幕邊緣滑動返回", "Swipe from either edge to go back.")).trail(Trail::Check(!s.navigation_buttons)),
+        Row::new(l.among("虚拟按键", "虛擬按鍵", "Virtual buttons")).subtitle(l.among("显示返回键和主页键", "顯示返回鍵和主頁鍵", "Show Back and Home controls.")).trail(Trail::Check(s.navigation_buttons)),
     ]);
-    let tools_top = widgets::section(&mut c, t, f, bottom, available);
-    let tools_bottom = widgets::paragraph(&mut c, t, f, tools_top, tools);
-    let safety_top = widgets::section(&mut c, t, f, tools_bottom, safety);
-    let bottom = widgets::paragraph(&mut c, t, f, safety_top, read_only);
-    Frame::new(t, fit(c, t, bottom), Vec::new(), "MCP", top)
+    let mut out = hits(&modes.rows, &[Action::NavigationMode(false), Action::NavigationMode(true)]);
+    y = modes.bottom;
+    if s.navigation_buttons {
+        y = widgets::section(&mut c, t, f, y, l.among("虚拟按键布局", "虛擬按鍵配置", "Button layout"));
+        let placement = if s.back_right {
+            l.among("返回键在右", "返回鍵在右", "Back on the right")
+        } else {
+            l.among("返回键在左", "返回鍵在左", "Back on the left")
+        };
+        let layout = widgets::list(&mut c, t, f, y, &[
+            Row::new(l.among("调整按键位置", "調整按鍵位置", "Button order")).trail(Trail::Value(placement)),
+        ]);
+        out.extend(hits(&layout.rows, &[Action::Open(Screen::VirtualNavigation)]));
+        y = layout.bottom;
+    }
+    Frame::new(t, fit(c, t, y), out, l.among("导航方式", "導覽方式", "Navigation"), top)
+}
+
+/// The second navigation level, with large standard list rows for the
+/// Back button position.
+pub fn virtual_navigation(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let y = widgets::section(&mut c, t, f, top, l.among("返回键位置", "返回鍵位置", "Back button position"));
+    let choices = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.among("返回键在左", "返回鍵在左", "Back on the left")).trail(Trail::Check(!s.back_right)),
+        Row::new(l.among("返回键在右", "返回鍵在右", "Back on the right")).trail(Trail::Check(s.back_right)),
+    ]);
+    let out = hits(&choices.rows, &[Action::BackOrder(false), Action::BackOrder(true)]);
+    let bottom = widgets::footnote(&mut c, t, f, choices.bottom, l.among("选择适合你的按键顺序。", "選擇適合你的按鍵順序。", "Choose your preferred button order."));
+    Frame::new(t, fit(c, t, bottom), out, l.among("虚拟按键布局", "虛擬按鍵配置", "Button layout"), top)
+}
+
+/// File manager controls are grouped here instead of being mixed into the
+/// file list: starting location, sort order, saved folders and terminal.
+pub fn file_tools(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let mut y = widgets::section(&mut c, t, f, top, l.among("文件管理", "檔案管理", "File manager"));
+    let order = file_sort_name(l, s.file_sort);
+    let locations = widgets::list(&mut c, t, f, y, &[
+        Row::new(l.among("起始目录", "起始目錄", "Starting folder")).trail(Trail::Value(s.file_root.path())),
+        Row::new(l.among("排序方式", "排序方式", "Sort by")).trail(Trail::Value(order)),
+        Row::new(if s.file_favorites.iter().any(|path| same_file_path(path, &s.files.path)) {
+            l.among("取消收藏当前文件夹", "取消收藏目前資料夾", "Remove current folder from favourites")
+        } else {
+            l.among("收藏当前文件夹", "收藏目前資料夾", "Add current folder to favourites")
+        }).trail(Trail::Check(s.file_favorites.iter().any(|path| same_file_path(path, &s.files.path)))),
+        Row::new(l.among("在此目录打开终端", "在此目錄開啟終端", "Open terminal here")),
+    ]);
+    let mut out = hits(&locations.rows, &[
+        Action::Open(Screen::FileRoot),
+        Action::Open(Screen::FileSort),
+        Action::ToggleFavorite,
+        Action::TerminalHere,
+    ]);
+    y = widgets::section(&mut c, t, f, locations.bottom, l.among("收藏夹", "我的最爱", "Favourites"));
+    if s.file_favorites.is_empty() {
+        y = widgets::footnote(&mut c, t, f, y, l.among("打开要收藏的文件夹，再从此页添加。", "開啟要收藏的資料夾，再從此頁加入。", "Open a folder, then add it from this page."));
+    } else {
+        let rows: Vec<Row> = s.file_favorites.iter().map(|path| Row::new(if path == "/" { path.as_str() } else { path.trim_end_matches('/') }).trail(Trail::Arrow)).collect();
+        let actions: Vec<Action> = (0..s.file_favorites.len()).map(Action::OpenFavorite).collect();
+        let favorites = widgets::list(&mut c, t, f, y, &rows);
+        for row in favorites.rows.iter().skip(1) {
+            c.fill_rect(row.x + t.m.inner, row.y, row.w - t.m.inner * 2.0, t.m.dp(0.5), t.pal.chevron.with_alpha(65));
+        }
+        out.extend(hits(&favorites.rows, &actions));
+        y = favorites.bottom;
+    }
+    Frame::new(t, fit(c, t, y), out, l.among("文件管理", "檔案管理", "File manager"), top)
+}
+
+pub fn file_sort(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let y = widgets::section(&mut c, t, f, top, l.among("排序方式", "排序方式", "Sort by"));
+    let choices = [FileSort::Name, FileSort::Size, FileSort::Modified, FileSort::Type];
+    let rows: Vec<Row> = choices.iter().map(|&sort| Row::new(file_sort_name(l, sort)).trail(Trail::Check(s.file_sort == sort))).collect();
+    let actions: Vec<Action> = choices.into_iter().map(Action::SetFileSort).collect();
+    let list = widgets::list(&mut c, t, f, y, &rows);
+    let mut out = hits(&list.rows, &actions);
+    let direction = widgets::list(&mut c, t, f, list.bottom + t.m.dp(16.0), &[
+        Row::new(if s.file_sort_descending { l.among("降序", "降序", "Descending") } else { l.among("升序", "升序", "Ascending") }).trail(Trail::Arrow),
+    ]);
+    out.extend(hits(&direction.rows, &[Action::ToggleFileSortDirection]));
+    let bottom = widgets::footnote(&mut c, t, f, direction.bottom, l.among("文件夹始终排在文件前面。", "資料夾固定排在檔案前面。", "Folders stay above files."));
+    Frame::new(t, fit(c, t, bottom), out, l.among("排序方式", "排序方式", "Sort by"), top)
+}
+
+pub fn file_root(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let y = widgets::section(&mut c, t, f, top, l.among("起始目录", "起始目錄", "Starting folder"));
+    let roots = [FileRoot::User, FileRoot::System];
+    let rows: Vec<Row> = roots.iter().map(|&root| {
+        let name = match root {
+            FileRoot::User => l.among("用户目录", "使用者目錄", "User folder"),
+            FileRoot::System => l.among("系统根目录", "系統根目錄", "System root"),
+        };
+        Row::new(name).subtitle(root.path()).trail(Trail::Check(s.file_root == root))
+    }).collect();
+    let actions: Vec<Action> = roots.into_iter().map(Action::SetFileRoot).collect();
+    let list = widgets::list(&mut c, t, f, y, &rows);
+    let out = hits(&list.rows, &actions);
+    Frame::new(t, fit(c, t, list.bottom), out, l.among("起始目录", "起始目錄", "Starting folder"), top)
+}
+
+fn file_sort_name(l: Lang, sort: FileSort) -> &'static str {
+    match sort {
+        FileSort::Name => l.among("名称", "名稱", "Name"),
+        FileSort::Size => l.among("大小", "大小", "Size"),
+        FileSort::Modified => l.among("修改时间", "修改時間", "Modified"),
+        FileSort::Type => l.among("文件类型", "檔案類型", "File type"),
+    }
+}
+
+fn same_file_path(a: &str, b: &str) -> bool {
+    a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
+/// The MCP entry point and connection details, shown on the recovery itself.
+pub fn mcp(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
+    let controls = widgets::list(&mut c, t, f, top, &[
+        Row::new(l.among("局域网 MCP", "區域網路 MCP", "LAN MCP")).trail(Trail::Switch(s.mcp_enabled)),
+    ]);
+    let mut out = hits(&controls.rows, &[Action::Toggle(Switch::Mcp)]);
+    let mut y = widgets::footnote(&mut c, t, f, controls.bottom, l.among("手机与电脑连接同一 Wi-Fi 后开启，每次开启生成新密钥。", "手機與電腦連線同一 Wi-Fi 後開啟，每次開啟產生新金鑰。", "Connect both devices to the same Wi-Fi. Each start generates a new access key."));
+    if let Some(error) = &s.mcp_error {
+        y = widgets::footnote(&mut c, t, f, y, error);
+    }
+    if let Some(address) = &s.mcp_address {
+        y = widgets::section(&mut c, t, f, y, l.among("连接信息", "連線資訊", "Connection"));
+        let fields = widgets::list(&mut c, t, f, y, &[
+            Row::new(l.among("地址 · 点按复制", "位址 · 點按複製", "Address · tap to copy")).subtitle(address).trail(Trail::None),
+            Row::new(l.among("密钥 · 点按复制", "金鑰 · 點按複製", "Access key · tap to copy")).subtitle(&s.mcp_key.0).trail(Trail::None),
+        ]);
+        out.extend(hits(&fields.rows, &[Action::CopyMcp(false), Action::CopyMcp(true)]));
+        y = fields.bottom;
+        let help = format!("{}/connect", address.trim_end_matches("/mcp"));
+        y = widgets::paragraph(&mut c, t, f, y, &format!("{}\n{help}", l.among("电脑浏览器打开此页面，可分别复制地址和密钥、查看配置并测试连接。", "電腦瀏覽器開啟此頁面，可分別複製位址和金鑰、查看設定並測試連線。", "Open this page on your computer to copy the address and key, view configuration and test the connection.")));
+    }
+    y = widgets::section(&mut c, t, f, y, l.among("使用说明", "使用說明", "Instructions"));
+    y = widgets::paragraph(&mut c, t, f, y, l.among("传输选择 Streamable HTTP，请求头填写 Authorization: Bearer 后加密钥。手机复制使用 Recovery 剪贴板，可粘贴到终端。电脑端请用连接页的独立复制按钮。HTTP 明文传输，请在可信局域网使用。", "傳輸選擇 Streamable HTTP，請求標頭填寫 Authorization: Bearer 後加金鑰。手機複製使用 Recovery 剪貼簿，可貼到終端。電腦端請用連線頁的獨立複製按鈕。HTTP 明文傳輸，請在可信區域網路使用。", "Choose Streamable HTTP and set Authorization to Bearer followed by the key. Phone copy buttons use the Recovery clipboard, available in Terminal. Use the connection page to copy on the computer. Use HTTP on a trusted LAN."));
+    y = widgets::section(&mut c, t, f, y, l.among("只读诊断", "唯讀診斷", "Read-only diagnostics"));
+    y = widgets::paragraph(&mut c, t, f, y, "get_build_info · get_device_info · get_boot_status · list_partitions · get_update_status");
+    Frame::new(t, fit(c, t, y), out, "MCP", top)
 }
 
 /// What the settings page says beside its Skyward update entry: an update
@@ -2961,7 +3087,7 @@ pub fn files(cx: &Ctx) -> Frame {
         let (canvas, rects) = widgets::dock_bar(t, f, files::page(t), &[l.pick(texts::common::CANCEL), go]);
         Dock { canvas, hits: hits(&rects, &[Action::Unpick, Action::Paste]) }
     });
-    let button = Some((widgets::Glyph::Terminal, Action::TerminalHere));
+    let button = Some((widgets::Glyph::Options, Action::Open(Screen::FileTools)));
     let root = l.pick(texts::files::ROOT);
     Frame { dock, button, ..listing(cx, &s.files, root, None, l.pick(texts::files::NONE), Action::OpenEntry, l.pick(texts::page::FILES)) }
 }
@@ -3248,7 +3374,7 @@ pub fn terminal(cx: &Ctx) -> Frame {
     let held = cx.term.is_some_and(|term| term.ctrl);
     let keys = term::keys(&mut c, t, f, &l, &term::TERM_KEYS, held);
     out.extend(keys.into_iter().map(|(rect, key)| Hit { rect, action: Action::TermKey(key) }));
-    Frame { scrollback: Some((l.card, l.pitch)), ..Frame::new(t, c, out, s.lang.pick(texts::page::TERMINAL), top) }
+    Frame { button: (!s.clipboard.0.is_empty()).then_some((widgets::Glyph::Paste, Action::PasteClipboard)), scrollback: Some((l.card, l.pitch)), ..Frame::new(t, c, out, s.lang.pick(texts::page::TERMINAL), top) }
 }
 
 /// A text file being edited: where it is, its lines wrapped on a card, the

@@ -3,6 +3,8 @@ use crate::decrypt::{self, Decryptor};
 use crate::filework;
 use crate::haptics::Haptics;
 use crate::relabel;
+use crate::recording;
+use crate::mcp;
 use crate::input::{monotonic_ms, Event, Inputs};
 use crate::merge;
 use crate::modules;
@@ -421,7 +423,7 @@ fn save_screenshot(frame: &Canvas, storage: bool, zone: &TimeZone) -> Result<Sho
 fn keep_held_screenshots() -> Result<()> {
     let held = Path::new(HELD_SCREENSHOTS);
     let shots = match fs::read_dir(held) {
-        Ok(entries) => entries.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>().with_context(|| format!("read {}", held.display()))?,
+        Ok(entries) => entries.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>().with_context(|| format!("read {}", held.display()))?.into_iter().filter(|path| path.extension().is_some_and(|extension| extension != "part")).collect::<Vec<_>>(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e).with_context(|| format!("read {}", held.display())),
     };
@@ -1253,6 +1255,12 @@ struct Pages<'a> {
     /// The WLAN, on a phone whose driver the recovery brings up.
     wlan: Option<wlan::Worker>,
     scanned_at: Instant,
+    mcp: Option<mcp::lan::Server>,
+    mcp_ip: Option<std::net::Ipv4Addr>,
+    gif: Option<recording::Recording>,
+    gif_path: Option<PathBuf>,
+    gif_due: u64,
+    gif_held: bool,
     /// Asking the update server, and downloading the full package.
     checker: Option<updates::Worker>,
     downloader: Option<updates::Worker>,
@@ -1482,6 +1490,12 @@ impl<'a> Pages<'a> {
             servers: Arc::new(Mutex::new(Vec::new())),
             wlan: None,
             scanned_at: Instant::now(),
+            mcp: None,
+            mcp_ip: None,
+            gif: None,
+            gif_path: None,
+            gif_due: 0,
+            gif_held: false,
             checker: None,
             downloader: None,
             skyward_checker: None,
@@ -1641,6 +1655,7 @@ impl<'a> Pages<'a> {
             self.port_at = Instant::now();
         }
         let (lit, shown) = self.show(now)?;
+        self.record_gif_frame(now)?;
         self.wait(sleeper, uevents, now, lit, shown)?;
         let now = monotonic_ms();
         for slept in sleeper.slept() {
@@ -1805,6 +1820,65 @@ impl<'a> Pages<'a> {
         Ok((panel.is_some(), shown))
     }
 
+    fn record_gif(&mut self, on: bool, now: u64) -> Result<()> {
+        if on {
+            if self.gif.is_some() {
+                return Ok(());
+            }
+            let storage = self.app.state.data.storage_open();
+            let folder = if storage {
+                Path::new(skyward_crypto::data::SDCARD).join(SCREENSHOTS)
+            } else {
+                PathBuf::from(HELD_SCREENSHOTS)
+            };
+            let there = folder.ancestors().find(|path| path.exists()).context("the root is always there")?;
+            let owner = ownership(there)?;
+            skyward_files::make_folders(&folder, owner)?;
+            let name = skyward_ui::fmt::screenshot_name(unix_ms_now()?, self.app.state.zone());
+            let path = folder.join(Path::new(&name).with_extension("gif.part"));
+            let file = skyward_files::make_file(&path, owner)?;
+            let (width, height, _) = recording::indexed_rgba(&self.screen.data, self.screen.w, self.screen.h);
+            self.gif = Some(recording::Recording::start(file, width, height)?);
+            self.gif_path = Some(path);
+            self.gif_held = !storage;
+            self.gif_due = now;
+            self.app.gif_recording(true);
+        } else if let Some(recording) = self.gif.take() {
+            self.app.gif_recording(false);
+            let path = self.gif_path.take().context("the GIF has a destination")?;
+            recording.finish()?;
+            let complete = path.with_extension("");
+            fs::rename(&path, &complete).context("finish GIF recording")?;
+            if self.gif_held && self.app.state.data.storage_open() {
+                keep_held_screenshots()?;
+            }
+            self.app.report(self.app.state.lang.among("GIF 已保存到截屏目录", "GIF 已儲存到截圖目錄", "GIF saved in the screenshots folder"), now);
+        }
+        Ok(())
+    }
+
+    fn record_gif_frame(&mut self, now: u64) -> Result<()> {
+        if self.gif.is_none() {
+            return Ok(());
+        }
+        if !self.app.display_on() {
+            return self.record_gif(false, now);
+        }
+        if now < self.gif_due {
+            return Ok(());
+        }
+        let mut capture = Canvas::new(self.screen.w, self.screen.h);
+        self.app.compose_capture(&mut capture, &self.fonts, &self.info, &self.shown_clock, now);
+        let (_, _, pixels) = recording::indexed_rgba(&capture.data, capture.w, capture.h);
+        let result = self.gif.as_ref().expect("checked above").frame(recording::Frame { pixels, at: now });
+        self.gif_due = now + recording::INTERVAL_MS;
+        if let Err(error) = result {
+            let finish = self.record_gif(false, now);
+            self.app.report(&format!("GIF: {error:#}; {finish:?}"), now);
+        }
+        Ok(())
+    }
+
     /// Wait until something the loop listens to has something, or the page
     /// is due to change; the phone is let sleep meanwhile where nothing
     /// needs it awake. `lit` and `shown` are as [`Pages::show`] gave them.
@@ -1816,7 +1890,8 @@ impl<'a> Pages<'a> {
         // panel, which keeps the loop to the panel's pace; otherwise the CPU
         // gets at least a millisecond.
         let floor = if shown { 0 } else { 1 };
-        let until_due = self.app.deadline(now).map(|d| d.saturating_sub(now) as i32);
+        let recording_due = self.gif.as_ref().map(|_| self.gif_due);
+        let until_due = self.app.deadline(now).into_iter().chain(recording_due).min().map(|d| d.saturating_sub(now) as i32);
         // A resting panel turns off once its rest is over.
         let rest_left = self.rested_at.map(|at| REST.saturating_sub(at.elapsed()).as_millis() as i32);
         let timeout = if ahead { 0 } else { until_due.into_iter().chain(rest_left).min().map_or(1000, |t| t.clamp(floor, 1000)) };
@@ -2285,11 +2360,33 @@ impl Pages<'_> {
     fn wlan_told(&mut self) -> Result<()> {
         if let Some((told, traffic)) = self.wlan.as_ref().map(wlan::Worker::told) {
             if let Some(w) = told {
+                let automatic = if self.app.state.remember_wlan && w.joined.is_none() && !w.networks.is_empty() {
+                    self.app.state.wlan_saved.iter().find(|saved| w.networks.iter().any(|network| network.ssid == saved.ssid)).cloned()
+                } else { None };
                 self.app.set_wlan(w);
+                if let Some(saved) = automatic {
+                    if let Some(security) = saved.security() {
+                        wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid: saved.ssid, name: saved.name, security, password: saved.credential.0 });
+                    }
+                }
             }
             if let Some(t) = traffic {
                 self.app.set_traffic(t);
             }
+        }
+        let address = self.app.state.wlan.as_ref().and_then(|wlan| wlan.joined.as_ref()).and_then(|joined| match &joined.stage {
+            Joining::Connected(link) => Some(link.address),
+            _ => None,
+        });
+        if self.mcp.is_some() && address != self.mcp_ip {
+            self.mcp = None;
+            self.mcp_ip = None;
+            self.app.state.mcp_enabled = false;
+            self.app.state.mcp_address = None;
+            self.app.state.mcp_key = skyward_ui::app::Secret::default();
+            self.app.state.clipboard = skyward_ui::app::Secret::default();
+            self.app.state.mcp_error = Some("Wi-Fi 地址已变化，请重新开启 MCP".into());
+            self.app.refresh();
         }
         let wlan_on = self.app.state.wlan.as_ref().is_some_and(|w| w.power == WlanPower::On);
         if self.app.screen() == Screen::Wlan && wlan_on && self.scanned_at.elapsed() >= SCAN_EVERY {
@@ -2649,9 +2746,50 @@ impl Pages<'_> {
             // saved; one that cannot be is the page's to report.
             Effect::Screenshot { storage } => {
                 let t0 = Instant::now();
-                let saved = save_screenshot(&self.screen, storage, self.app.state.zone()).map_err(|e| format!("{e:#}"));
+                let mut capture = Canvas::new(self.screen.w, self.screen.h);
+                self.app.compose_capture(&mut capture, &self.fonts, &self.info, &self.shown_clock, now);
+                let saved = save_screenshot(&capture, storage, self.app.state.zone()).map_err(|e| format!("{e:#}"));
                 eprintln!("screenshot {saved:?} in {} ms", t0.elapsed().as_millis());
                 self.app.screenshot_saved(saved, now);
+            }
+            Effect::Mcp(on) => {
+                self.mcp = None;
+                self.mcp_ip = None;
+                self.app.state.mcp_address = None;
+                self.app.state.mcp_key = skyward_ui::app::Secret::default();
+                self.app.state.clipboard = skyward_ui::app::Secret::default();
+                self.app.state.mcp_enabled = false;
+                self.app.state.mcp_error = None;
+                if on {
+                    let start = (|| -> Result<_> {
+                        let Some(skyward_net::wlan::Joined { stage: Joining::Connected(link), .. }) = self.app.state.wlan.as_ref().and_then(|wlan| wlan.joined.as_ref()) else {
+                            anyhow::bail!("请先连接 Wi-Fi 并取得局域网地址");
+                        };
+                        let address = link.address;
+                        let mut random = [0u8; 24];
+                        std::io::Read::read_exact(&mut fs::File::open("/dev/urandom")?, &mut random)?;
+                        let key = hex::encode(random);
+                        let server = mcp::lan::Server::start(address, key.clone(), mcp::read_only_tool)?;
+                        Ok((server, address, key))
+                    })();
+                    match start {
+                        Ok((server, address, key)) => {
+                            self.mcp = Some(server);
+                            self.mcp_ip = Some(address);
+                            self.app.state.mcp_enabled = true;
+                            self.app.state.mcp_address = Some(format!("http://{address}:{}/mcp", mcp::lan::PORT));
+                            self.app.state.mcp_key = skyward_ui::app::Secret(key);
+                        }
+                        Err(error) => self.app.state.mcp_error = Some(format!("{error:#}")),
+                    }
+                }
+                self.app.refresh();
+            }
+            Effect::RecordGif(on) => {
+                if let Err(error) = self.record_gif(on, now) {
+                    self.app.gif_recording(false);
+                    self.app.report(&format!("GIF: {error:#}"), now);
+                }
             }
             Effect::Sideload => {
                 if self.may_install(now)? {
@@ -2786,6 +2924,7 @@ impl Pages<'_> {
                 wlan_worker(&self.wlan)?.send(wlan::Command::Scan);
             }
             Effect::JoinWlan { ssid, name, security, password } => {
+                self.app.remember_join(&ssid, &name, security, &password);
                 wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid, name, security, password: password.0 })
             }
             Effect::LeaveWlan => wlan_worker(&self.wlan)?.send(wlan::Command::Leave),

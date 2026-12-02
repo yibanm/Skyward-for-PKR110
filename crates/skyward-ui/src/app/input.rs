@@ -25,6 +25,9 @@ impl App {
             self.drag = Drag::Waking;
             return Vec::new();
         }
+        if let Some(effects) = self.capture_touch(ev, now) {
+            return effects;
+        }
         // A finger on the glass puts the keys' light out, whatever a key
         // held down was doing comes to nothing, and a page sliding comes to
         // rest.
@@ -210,6 +213,7 @@ impl App {
                 }
                 Drag::Waking => self.drag = Drag::Waking,
                 Drag::Held => self.drag = Drag::Held,
+                Drag::Capture { .. } => unreachable!("capture touches are handled first"),
                 Drag::Idle => {}
             },
             Touch::Up => match std::mem::replace(&mut self.drag, Drag::Idle) {
