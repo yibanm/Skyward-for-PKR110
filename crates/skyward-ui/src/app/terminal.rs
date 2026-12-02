@@ -166,7 +166,9 @@ mod tests {
         let rest = pixel(&mut app, 0);
         app.touch(Touch::Down(x, y), &f, 100);
         assert_ne!(pixel(&mut app, 100), rest, "held down, its disc darkens");
-        assert_eq!(app.touch(Touch::Up, &f, 150), vec![Effect::StartShell("/data/adb".into())]);
+        assert!(app.touch(Touch::Up, &f, 150).is_empty());
+        assert_eq!(app.screen(), Screen::FileTools);
+        assert_eq!(tap_at(&mut app, &f, &i, Action::TerminalHere, 150), vec![Effect::StartShell("/data/adb".into())]);
         for now in (150..1000).step_by(8) {
             pixel(&mut app, now);
         }

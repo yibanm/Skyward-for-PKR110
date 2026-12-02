@@ -167,6 +167,7 @@ fn show_owner_storage() -> Result<()> {
     for path in [SDCARD, EMULATED_OWNER] {
         let at = Path::new(path);
         if !mount::is_mount_point(at)? {
+            std::fs::create_dir_all(at).with_context(|| format!("create {}", at.display()))?;
             mount::bind(&source, at)?;
         }
     }

@@ -185,6 +185,9 @@ impl App {
                 }
                 if switch == Switch::ScreenshotBall {
                     self.state.capture_menu = false;
+                    if !now_on && self.state.gif_recording {
+                        return vec![Effect::RecordGif(false)];
+                    }
                 }
                 if switch == Switch::FileTransfer {
                     return vec![Effect::FileTransfer(now_on)];

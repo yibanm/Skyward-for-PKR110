@@ -60,6 +60,7 @@ fn write_file(settings: &Settings) -> Result<()> {
     fs::create_dir_all(FOLDER).with_context(|| format!("make {FOLDER}"))?;
     fs::set_permissions(FOLDER, fs::Permissions::from_mode(0o700))?;
     let mut file = fs::OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(WRITING).with_context(|| format!("make {WRITING}"))?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
     file.write_all(settings.text().as_bytes()).with_context(|| format!("write {WRITING}"))?;
     file.sync_all().with_context(|| format!("write {WRITING}"))?;
     fs::rename(WRITING, FILE).with_context(|| format!("move {WRITING} over {FILE}"))?;

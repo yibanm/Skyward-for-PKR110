@@ -1862,7 +1862,10 @@ impl<'a> Pages<'a> {
             return Ok(());
         }
         if !self.app.display_on() {
-            return self.record_gif(false, now);
+            if let Err(error) = self.record_gif(false, now) {
+                self.app.report(&format!("GIF: {error:#}"), now);
+            }
+            return Ok(());
         }
         if now < self.gif_due {
             return Ok(());
@@ -2364,10 +2367,10 @@ impl Pages<'_> {
                     self.app.state.wlan_saved.iter().find(|saved| w.networks.iter().any(|network| network.ssid == saved.ssid)).cloned()
                 } else { None };
                 self.app.set_wlan(w);
-                if let Some(saved) = automatic {
-                    if let Some(security) = saved.security() {
-                        wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid: saved.ssid, name: saved.name, security, password: saved.credential.0 });
-                    }
+                if let Some(saved) = automatic
+                    && let Some(security) = saved.security()
+                {
+                    wlan_worker(&self.wlan)?.send(wlan::Command::Join { ssid: saved.ssid, name: saved.name, security, password: saved.credential.0 });
                 }
             }
             if let Some(t) = traffic {
