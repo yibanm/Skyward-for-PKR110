@@ -426,10 +426,11 @@ impl App {
     /// does; any other starts from its top.
     fn show_folder(&mut self, screen: Screen, folder: String, files: Result<Vec<FileRow>, String>, listed: i64) {
         let mut files = files;
-        if screen == Screen::Files && (self.state.file_sort != FileSort::Name || self.state.file_sort_descending) {
-            if let Ok(entries) = &mut files {
-                sort_entries(entries, self.state.file_sort, self.state.file_sort_descending);
-            }
+        if screen == Screen::Files
+            && (self.state.file_sort != FileSort::Name || self.state.file_sort_descending)
+            && let Ok(entries) = &mut files
+        {
+            sort_entries(entries, self.state.file_sort, self.state.file_sort_descending);
         }
         let left = &self.state.folder(screen).path;
         if folder != *left && self.screen() == screen {
@@ -472,6 +473,47 @@ mod tests {
     use super::*;
     use crate::app::testing::*;
     use skyward_install::Failure;
+
+    #[test]
+    fn sorting_keeps_folders_first_and_changes_file_order_for_each_option() {
+        let source = vec![
+            entry("folder", folder(1)),
+            FileRow { size: 30, modified: 100, ..entry("a.txt", FileKind::File) },
+            FileRow { size: 10, modified: 300, ..entry("b.zip", FileKind::File) },
+            FileRow { size: 20, modified: 200, ..entry("c.png", FileKind::File) },
+        ];
+        for (sort, expected) in [
+            (FileSort::Name, ["a.txt", "b.zip", "c.png"]),
+            (FileSort::Size, ["b.zip", "c.png", "a.txt"]),
+            (FileSort::Modified, ["a.txt", "c.png", "b.zip"]),
+            (FileSort::Type, ["b.zip", "c.png", "a.txt"]),
+        ] {
+            for descending in [false, true] {
+                let mut rows = source.clone();
+                sort_entries(&mut rows, sort, descending);
+                assert_eq!(rows[0].name, "folder");
+                let mut expected = expected;
+                if descending { expected.reverse(); }
+                assert_eq!(rows[1..].iter().map(|row| row.name.as_str()).collect::<Vec<_>>(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn locations_and_favourites_survive_settings_and_open_the_selected_folder() {
+        let mut app = App::new(Screen::Files, W, H, PPD);
+        assert_eq!(app.arrive(), vec![Effect::ReadDir(FileRoot::USER_PATH.into())]);
+        app.state.files = Folder::new("/storage/emulated/0/Download");
+        app.act(Action::ToggleFavorite, 0);
+        app.act(Action::Open(Screen::FileTools), 0);
+        app.act(Action::Open(Screen::FileRoot), 0);
+        assert_eq!(app.act(Action::SetFileRoot(FileRoot::System), 0), vec![Effect::ReadDir("/".into())]);
+        let kept = Settings::read(&app.settings().text()).unwrap();
+        let mut next = App::new(Screen::Files, W, H, PPD);
+        next.take_settings(Some(&kept), None);
+        assert_eq!(next.arrive(), vec![Effect::ReadDir("/".into())]);
+        assert_eq!(next.act(Action::OpenFavorite(0), 0), vec![Effect::ReadDir("/storage/emulated/0/Download".into())]);
+    }
 
     #[test]
     fn the_file_manager_walks_folders_and_back_up_to_the_root() {

@@ -168,6 +168,50 @@ fn main() -> Result<()> {
         eprintln!("axis {tag}: {min}..{max} (default {def})");
     }
 
+    if args.iter().any(|arg| arg == "--pkr110-review") {
+        let cfg = DeviceConfig::load(root.join("devices/hummer.toml"))?;
+        let info = nezha(&cfg);
+        let (w, h) = (cfg.display.width, cfg.display.height);
+        let ppd = cfg.display.density as f32 / 160.0;
+        for dark in [false, true] {
+            for (name, screen) in [
+                ("settings", Screen::Settings),
+                ("navigation", Screen::Navigation),
+                ("buttons", Screen::VirtualNavigation),
+                ("mcp", Screen::Mcp),
+                ("files", Screen::FileTools),
+                ("sorting", Screen::FileSort),
+                ("locations", Screen::FileRoot),
+                ("capture", Screen::Home),
+                ("keyboard", Screen::WlanAdd),
+            ] {
+                let mut app = opened(screen, w, h, ppd);
+                app.state.dark = dark;
+                app.state.navigation_buttons = true;
+                app.state.file_favorites = vec!["/storage/emulated/0/Download".into(), "/storage/emulated/0/DCIM".into(), "/".into()];
+                if screen == Screen::Mcp {
+                    app.state.mcp_enabled = true;
+                    app.state.mcp_address = Some("http://192.168.1.50:47655/mcp".into());
+                    app.state.mcp_key = skyward_ui::app::Secret("0123456789abcdef".repeat(3));
+                }
+                if screen == Screen::Home {
+                    app.state.screenshot_ball = true;
+                    app.state.capture_menu = true;
+                    app.state.gif_recording = true;
+                }
+                if screen == Screen::WlanAdd {
+                    app.state.adding = Some(Adding { name: "Home Wi-Fi".into(), security: Security::Psk, field: Field::Name, choosing: false });
+                }
+                let suffix = if dark { "dark" } else { "light" };
+                let mut canvas = Canvas::new(w, h);
+                app.compose(&mut canvas, &fonts, &info, CLOCK, 1000);
+                write_png(&out.join(format!("{name}-{suffix}.png")), &canvas)?;
+                write_png(&out.join(format!("{name}-{suffix}-whole.png")), &whole_page(&mut app, &fonts, &info))?;
+            }
+        }
+        return Ok(());
+    }
+
     let cfg = DeviceConfig::load(root.join("devices/nezha.toml"))?;
     let (w, h) = (cfg.display.width, cfg.display.height);
     let ppd = cfg.display.density as f32 / 160.0;

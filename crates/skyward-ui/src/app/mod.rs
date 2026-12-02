@@ -1362,10 +1362,15 @@ impl App {
     }
 
     pub fn theme(&self) -> Theme {
-        if self.state.dark {
-            Theme::dark(self.w, self.h, self.px_per_dp)
+        let height = if self.state.navigation_buttons {
+            self.h.saturating_sub((self.px_per_dp * 72.0).ceil() as u32)
         } else {
-            Theme::light(self.w, self.h, self.px_per_dp)
+            self.h
+        };
+        if self.state.dark {
+            Theme::dark(self.w, height, self.px_per_dp)
+        } else {
+            Theme::light(self.w, height, self.px_per_dp)
         }
     }
 

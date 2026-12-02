@@ -137,6 +137,27 @@ mod tests {
     use crate::color::over;
 
     #[test]
+    fn credentials_are_saved_only_after_a_successful_opted_in_join_and_cleared_when_disabled() {
+        let mut app = App::new(Screen::Settings, W, H, PPD);
+        let credential = Secret("test-network-credential".into());
+        app.remember_join(b"Skyward", "Skyward", Security::Psk, &credential);
+        app.set_wlan(connected("Skyward"));
+        assert!(app.settings().wlan_networks.is_empty());
+        app.act(Action::Toggle(Switch::RememberWlan), 0);
+        app.remember_join(b"Skyward", "Skyward", Security::Psk, &credential);
+        assert!(app.settings().wlan_networks.is_empty());
+        app.set_wlan(connected("Skyward"));
+        assert_eq!(app.settings().wlan_networks.len(), 1);
+        let kept = Settings::read(&app.settings().text()).unwrap();
+        let mut restarted = App::new(Screen::Settings, W, H, PPD);
+        restarted.take_settings(Some(&kept), None);
+        assert_eq!(restarted.state.wlan_saved[0].credential, credential);
+        restarted.act(Action::Toggle(Switch::RememberWlan), 0);
+        assert!(restarted.settings().wlan_networks.is_empty());
+        assert!(!restarted.settings().text().contains("test-network-credential"));
+    }
+
+    #[test]
     fn the_wlan_page_joins_a_network_with_its_password_and_leaves_it() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Home, W, H, PPD);

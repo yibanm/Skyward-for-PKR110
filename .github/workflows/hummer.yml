@@ -47,6 +47,13 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked --workspace
+      - name: Render the changed PKR110 interfaces
+        run: cargo run --locked -p skyward-preview -- target/pkr110-review --pkr110-review
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pkr110-interface-review
+          path: target/pkr110-review/*.png
+          retention-days: 7
       - name: Lint what runs on the phone
         run: cargo ndk -t arm64-v8a --platform 30 clippy --locked --workspace --all-targets -- -D warnings
 

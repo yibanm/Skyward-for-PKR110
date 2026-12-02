@@ -469,7 +469,7 @@ impl App {
             shine(out, Group::Strip);
         }
         if let Some(d) = &frame.dock {
-            out.put(&d.canvas, (out.h - d.canvas.h) as i32);
+            out.put(&d.canvas, (t.m.h - d.canvas.h) as i32);
             shine(out, Group::Dock);
         }
         if frame.back {

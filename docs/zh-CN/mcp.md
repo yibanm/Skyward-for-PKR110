@@ -1,23 +1,42 @@
 # MCP 诊断服务
 
-Skyward 在 recovery 中提供一个只读 MCP 服务。它使用 stdio 传输，由电脑通过 USB ADB 启动，不监听网络端口，也不提供擦除、刷分区、安装、恢复备份或重启等操作。
+Skyward 提供只读诊断 MCP，支持局域网 Streamable HTTP 和 USB ADB stdio。目标机型为 OnePlus Ace 5 Pro，目标系统为 `PKR110_16.0.5.701(CN01)`，ColorOS 16 / Android 16。
 
-手机界面入口在 **设置 → 调试 → MCP**，页面会显示连接命令和工具范围。MCP 客户端仍需在电脑上运行；Recovery 页面本身不会启动 MCP 客户端。
+## 局域网连接
 
-## 连接条件
+1. 手机在 Recovery 中连接 Wi-Fi，电脑接入同一局域网。
+2. 打开 **设置 → 调试 → MCP**，开启“局域网 MCP”。页面显示手机当前的地址和随机生成的访问密钥。
+3. 电脑浏览器打开页面给出的 `/connect` 地址。输入手机显示的密钥，可测试连接，分别复制 MCP 地址与密钥，查看完整客户端配置。
+4. 在客户端选择 **Streamable HTTP**，填入页面的 `/mcp` 地址，请求头设置为 `Authorization: Bearer 访问密钥`。
 
-- 手机正在运行 Skyward recovery，并通过 USB 连接到电脑。
-- 电脑已安装 Android Platform Tools，命令行可以调用 `adb`，并且 `adb devices` 能看到设备。
-- 使用 MCP 的客户端支持 stdio，并能启动本机命令。
-
-## 配置 MCP 客户端
-
-在 MCP 客户端配置文件中加入以下服务器：
+例如手机地址为 `192.168.1.50` 时，MCP 地址为 `http://192.168.1.50:47655/mcp`，电脑连接页为 `http://192.168.1.50:47655/connect`。实际地址以手机页面为准。
 
 ```json
 {
   "mcpServers": {
-    "skyward-pkr110": {
+    "skyward": {
+      "type": "http",
+      "url": "http://192.168.1.50:47655/mcp",
+      "headers": {
+        "Authorization": "Bearer 填入手机页面显示的密钥"
+      }
+    }
+  }
+}
+```
+
+局域网 HTTP 连接页在浏览器不提供 Clipboard API 时会尝试传统复制，失败后提示手动选择文本复制。手机上的两个复制入口使用 Recovery 内部剪贴板，可在终端右上角点粘贴。手机内部剪贴板与电脑系统剪贴板各自独立。
+
+服务绑定当前 Wi-Fi 地址。关闭服务、断开 Wi-Fi、地址变化或离开 Recovery 后停止访问，下次开启会生成新密钥。HTTP 使用明文传输，适合可信局域网。路由器的设备隔离或访客网络可能阻止电脑访问手机。
+
+## USB ADB stdio
+
+客户端支持 stdio 时，也可以通过数据线配置。电脑需要安装 ADB，`adb devices` 能看到处于 Skyward 中的手机。
+
+```json
+{
+  "mcpServers": {
+    "skyward-usb": {
       "command": "adb",
       "args": ["shell", "/system/bin/recovery", "mcp"]
     }
@@ -25,24 +44,18 @@ Skyward 在 recovery 中提供一个只读 MCP 服务。它使用 stdio 传输�
 }
 ```
 
-如果客户端找不到 `adb`，请把 `command` 改为本机 `adb` 可执行文件的绝对路径。保存配置并重启 MCP 客户端后即可连接。手动运行 `adb shell /system/bin/recovery mcp` 时，进程会等待 MCP 客户端通过标准输入发送请求；它不是单次查询命令。
+找不到 `adb` 时，把 `command` 换成本机可执行文件的完整路径。该命令会等待 MCP 客户端发送请求。
 
-## 可用工具
+## 工具范围
 
-所有工具都不需要参数，只读取 recovery 能访问的状态：
-
-| 工具 | 返回内容 |
+| 工具 | 查询内容 |
 | --- | --- |
-| `get_build_info` | Skyward 版本、配置机型和目标固件版本 |
-| `get_device_info` | 设备机型、Android 与系统版本、槽位、屏幕信息、电池状态和更新快照 |
-| `get_boot_status` | 当前槽位、下次启动槽位、槽位启动状态和合并状态 |
-| `list_partitions` | recovery 可见的分区名称 |
-| `get_update_status` | Virtual A/B 快照及系统更新状态 |
+| `get_build_info` | Recovery 版本、构建目标与原厂固件 |
+| `get_device_info` | 机型、系统、屏幕、电池与当前槽位 |
+| `get_boot_status` | 当前槽位、下次启动槽位与可启动状态 |
+| `list_partitions` | 分区名称 |
+| `get_update_status` | Virtual A/B 快照及合并状态 |
 
-如果某项设备信息在当前 recovery 中不可读，工具会返回相应错误；其他工具仍可以继续使用。
+工具只执行诊断查询。HTTP 请求有大小和超时限制，校验 Host、Origin 和访问密钥。服务采用无会话 JSON 响应，接受 POST，请求通知返回 202，GET 事件流返回 405。
 
-## 安全与测试
-
-该接口只提供只读操作，不会扫描或读取分区内容，不更改启动槽位，不提交系统更新，也不会在后台启动刷写任务。Skyward recovery 自带 root ADB；手机连接期间，电脑上能访问 ADB 的用户也能在 shell 中以 root 操作设备，请只连接可信电脑。
-
-MCP 协议处理、只读工具列表和边缘返回手势设有电脑端自动化测试。目前尚未在 PKR110 真机上验证 MCP 握手或这五项工具；详见[未实现与未验证事项](../../README.md#未实现与未验证事项)。
+协议处理、认证、来源校验和只读工具设有自动化检查。PKR110 真机与各桌面客户端的兼容性仍需验证，结果见 README 与当前版本更新日志。

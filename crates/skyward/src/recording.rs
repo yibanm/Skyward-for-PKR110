@@ -58,7 +58,7 @@ impl Drop for Recording {
 
 /// RGB332 keeps UI text sharp without per-frame palette analysis.
 pub fn indexed_rgba(rgba: &[u8], width: u32, height: u32) -> (u16, u16, Vec<u8>) {
-    let out_w = width.min(MAX_WIDTH).max(1);
+    let out_w = width.clamp(1, MAX_WIDTH);
     let out_h = ((u64::from(height) * u64::from(out_w) / u64::from(width.max(1))).max(1)).min(u64::from(u16::MAX)) as u32;
     let mut pixels = Vec::with_capacity((out_w * out_h) as usize);
     for y in 0..out_h {
@@ -108,6 +108,20 @@ fn encode(output: &mut impl Write, width: u16, height: u16, frames: impl IntoIte
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn streaming_recording_finishes_a_valid_file_without_retaining_all_frames() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let recording = Recording::start(file.reopen().unwrap(), 2, 1).unwrap();
+        let (width, height, pixels) = indexed_rgba(&[0, 0, 0, 255, 255, 255, 255, 255], 2, 1);
+        assert_eq!((width, height), (2, 1));
+        recording.frame(Frame { pixels, at: 0 }).unwrap();
+        recording.finish().unwrap();
+        let bytes = std::fs::read(file.path()).unwrap();
+        let mut decoded = gif::DecodeOptions::new().read_info(bytes.as_slice()).unwrap();
+        assert_eq!(&*decoded.read_next_frame().unwrap().unwrap().buffer, &[0, 255]);
+        assert!(decoded.read_next_frame().unwrap().is_none());
+    }
 
     #[test]
     fn gif_round_trips_pixels_and_preserves_timing_when_the_queue_drops_a_frame() {

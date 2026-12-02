@@ -91,7 +91,7 @@ impl App {
                 let back = widgets::back_rect(&t);
                 let strip = self.frame.as_ref().and_then(|fr| fr.pinned.as_ref()).map(|p| (p, pinned_top(&t, p, scroll)));
                 let on_strip = strip.filter(|&(p, top)| y >= top && y < top + p.canvas.h as f32);
-                let dock = self.frame.as_ref().and_then(|fr| fr.dock.as_ref()).map(|d| (d, self.h as f32 - d.canvas.h as f32));
+                let dock = self.frame.as_ref().and_then(|fr| fr.dock.as_ref()).map(|d| (d, m.h as f32 - d.canvas.h as f32));
                 let on_dock = dock.filter(|&(_, top)| y >= top);
                 let button = self.frame.as_ref().and_then(|fr| fr.button).map(|(_, a)| (a, widgets::button_rect(&t)));
                 let hit = if on_navigation {

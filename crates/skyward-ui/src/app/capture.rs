@@ -160,7 +160,7 @@ mod tests {
         app.touch(Touch::Up, &f, 1050);
         assert!(app.state.capture_menu);
         let menu = app.capture_menu_rect();
-        app.touch(Touch::Down(menu.centre().0, menu.y + menu.h * 0.75), &f, 1100);
+        assert_eq!(app.touch(Touch::Down(menu.centre().0, menu.y + menu.h * 0.75), &f, 1100), vec![Effect::RecordGif(true)]);
         assert!(!app.state.capture_menu);
         app.touch(Touch::Up, &f, 1150);
         app.touch(Touch::Down(x, y), &f, 2000);
@@ -168,5 +168,22 @@ mod tests {
         app.touch(Touch::Up, &f, 2450);
         assert!(!app.state.screenshot_ball);
         assert_eq!(app.screen(), Screen::Home);
+    }
+
+    #[test]
+    fn capturing_hides_the_floating_controls_and_preserves_the_setting() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.state.screenshot_ball = true;
+        app.state.capture_menu = true;
+        let mut visible = Canvas::new(W, H);
+        app.compose(&mut visible, &f, &i, "12:00", 0);
+        let mut captured = Canvas::new(W, H);
+        app.compose_capture(&mut captured, &f, &i, "12:00", 0);
+        let ball = app.capture_ball();
+        let (x, y) = ball.centre();
+        let at = ((y as u32 * W + x as u32) * 4) as usize;
+        assert_ne!(visible.data[at..at + 4], captured.data[at..at + 4]);
+        assert!(app.state.screenshot_ball && app.state.capture_menu);
     }
 }

@@ -126,6 +126,16 @@ mod tests {
     use super::*;
     fn call(_: &str) -> Result<Value> { Ok(json!({"ok":true})) }
 
+    #[test]
+    fn starting_and_stopping_releases_the_listener_and_rejects_public_addresses() {
+        let token = "test-access-key-with-32-characters".to_string();
+        assert!(Server::start(Ipv4Addr::new(8, 8, 8, 8), token.clone(), call).is_err());
+        let server = Server::start(Ipv4Addr::LOCALHOST, token, call).unwrap();
+        assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, PORT)).is_ok());
+        drop(server);
+        assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, PORT)).is_err());
+    }
+
     fn exchange(request: String) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();

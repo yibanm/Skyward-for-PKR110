@@ -628,6 +628,10 @@ impl App {
                 }
             }
             Action::LeaveNetwork => {
+                if let Some(joined) = self.state.wlan.as_ref().and_then(|wlan| wlan.joined.as_ref()) {
+                    self.state.wlan_saved.retain(|network| network.ssid != joined.ssid);
+                }
+                self.state.wlan_pending = None;
                 let mut fx = self.back(now);
                 fx.push(Effect::LeaveWlan);
                 return fx;

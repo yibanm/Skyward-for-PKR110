@@ -50,6 +50,8 @@ Skyward 是用 Rust 从头编写的 recovery。本仓库只为 OnePlus Ace 5 Pro
 
 ![在 Skyward 中管理手机里的文件](slides/zh-CN/out/07-files.png)
 
+默认打开 `/storage/emulated/0/`。点右上角的选项按钮，可切换到 `/`、收藏当前文件夹，或按名称、大小、修改时间、文件类型排序，每种排序支持升序和降序，文件夹始终在前。收藏夹使用分隔线区分目录，设置随 Recovery 保存。
+
 ### 终端
 
 ![手机上就能运行 root shell](slides/zh-CN/out/08-terminal.png)
@@ -64,7 +66,7 @@ Skyward 是用 Rust 从头编写的 recovery。本仓库只为 OnePlus Ace 5 Pro
 
 ![用数据线连接电脑，传文件和刷写分区](slides/zh-CN/out/09-computer.png)
 
-Recovery 还提供只读 MCP 诊断工具。手机界面入口在 **设置 → 调试 → MCP**；电脑通过 USB ADB stdio 查询版本、机型、槽位、分区名称和系统更新状态，不开放网络端口，也没有擦除或刷写工具。连接方式和可用工具见 [MCP 诊断说明](docs/zh-CN/mcp.md)。
+Recovery 提供局域网 Streamable HTTP 和 USB ADB stdio 两种 MCP 连接方式。手机与电脑接入同一 Wi-Fi 后，进入 **设置 → 调试 → MCP** 开启服务，页面显示实际地址和本次访问密钥。电脑连接页提供地址、密钥各自的复制按钮和连接测试。可查询版本、机型、槽位、分区名称和系统更新状态。完整配置见 [MCP 诊断说明](docs/zh-CN/mcp.md)。
 
 ### 清除数据
 
@@ -91,6 +93,10 @@ Recovery 还提供只读 MCP 诊断工具。手机界面入口在 **设置 → �
 - 重启到系统、recovery、fastboot、bootloader 和 EDL，切换启动槽位
 - 浅色和深色模式
 - 可选择全面屏手势或虚拟返回/主页键；虚拟按键支持左右换位
+- **设置 → 导航方式 → 虚拟按键布局** 调整返回键位置，键盘与底部操作栏会避开导航栏。
+- **设置 → 快捷操作 → 截屏悬浮球** 开启蓝色悬浮球。点按选择截屏或 GIF 录制，长按拖动，拖到底部红色删除区松手关闭。
+- GIF 按 10 帧/秒采集，宽度最高 720 像素，保持屏幕比例，采用 256 色调色板。再点一次“结束 GIF 录制”保存，关闭屏幕或移除悬浮球也会结束录制。GIF 和 PNG 都保存在 `DCIM/Screenshots`，存储未解锁时暂存于内存，解锁后转存。录制中的 `.part` 文件在完成后改为 `.gif`。
+- **设置 → Wi-Fi → 保存已连接的网络** 控制是否保存凭据，默认关闭。开启后仅保存成功连接的网络，下次打开 Wi-Fi 自动连接已保存且在范围内的网络。关闭会清除已保存记录，当前连接继续使用至断开。配置位于 `/metadata/skyward/settings.json`，仅 root 可读写，凭据按明文保存。
 - 15 种语言：简体中文、繁體中文、English、Türkçe、Русский、Українська、Español、Português (Brasil)、Bahasa Indonesia、Tiếng Việt、Deutsch、Français、Italiano、Polski 和日本語。系统语言在这些语言之中时，Skyward 启动后使用系统语言，其他情况使用英文
 
 ### 没有系统时
@@ -138,6 +144,9 @@ Skyward 中的 adb 是 root shell，手机上无需授权：手机处于 recover
 - 镜像能否在 PKR110 上启动，以及屏幕、触摸和振动是否正常。
 - ColorOS 16 的 data 解密、记住密码和文件访问。
 - WLAN 连接、USB 文件传输和连接电脑后的 adb 行为。
+- 局域网 MCP、电脑连接页的复制与握手、Wi-Fi 凭据保存和重连。
+- 截屏悬浮球、10 帧/秒 GIF 的真机速度与清晰度，以及截屏目录转存。
+- 虚拟按键布局、底部避让、目录切换、收藏与排序的真机触控体验。
 - 分区识别、备份与恢复、root 模块管理、槽位切换和双系统操作。
 - fastboot 首次刷入、在 recovery 中安装 `.img`，以及 Skyward 在线更新。
 

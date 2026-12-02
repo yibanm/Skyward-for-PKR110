@@ -76,7 +76,7 @@ Installing follows ksud's own steps: the zip is unpacked (`META-INF` left out, a
 
 ![Move files and flash partitions over USB](slides/en/out/09-computer.png)
 
-The recovery also offers a read-only MCP diagnostic service. Find it on the phone under **Settings → Debugging → MCP**. A computer connected over USB uses ADB stdio to query the version, device, slots, partition names and update state. It opens no network port and has no erase or flash tool. See the [MCP guide](docs/en/mcp.md) for connection details and available tools.
+The recovery offers read-only MCP diagnostics over LAN Streamable HTTP and USB ADB stdio. Open **Settings > Debugging > MCP** after joining Wi-Fi to enable the LAN service and see its address and temporary access key. The computer connection page has separate copy buttons, client configuration and a connection test. See the [MCP guide](docs/en/mcp.md).
 
 ### Wiping data
 
@@ -102,7 +102,11 @@ The recovery also offers a read-only MCP diagnostic service. Find it on the phon
 
 - Reboot to system, recovery, fastboot, bootloader or EDL, and switch slots
 - Light and dark themes
-- Choose edge gestures or virtual Back/Home buttons, and switch the virtual buttons' left/right order
+- Choose gestures or virtual buttons under Settings > Navigation, then choose button placement on its own page. Keyboards and bottom action bars reserve space for navigation.
+- Enable the blue capture shortcut in Settings. Tap for screenshots or 10 fps GIF recording. Long-press to drag, then release in the red bottom area to remove it.
+- GIF recordings use up to 720 pixels of width, preserve aspect ratio and use a 256-color palette. Stop recording from the shortcut to save alongside PNG screenshots in DCIM/Screenshots. Turning off the screen or removing the shortcut ends recording. Captures wait in recovery memory while storage is locked, then move to the same folder after unlocking.
+- Wi-Fi credentials are saved only when Remember joined networks is enabled, which defaults to off. Turning it off clears saved records. Credentials are stored in clear text in the root-only recovery settings file.
+- The file manager starts at /storage/emulated/0/, with a switch to /, folder favourites and name, size, modified-time and file-type sorting in both directions.
 - 15 languages: 简体中文, 繁體中文, English, Türkçe, Русский, Українська, Español,
   Português (Brasil), Bahasa Indonesia, Tiếng Việt, Deutsch, Français, Italiano,
   Polski and 日本語. Skyward starts in the system's language where it speaks it,
@@ -188,7 +192,7 @@ These are upstream-supported devices and versions. They are references only; thi
 **Changes**
 
 - Added a OnePlus Ace 5 Pro build based on the stock recovery image from `PKR110_16.0.5.701(CN01)`.
-- Added a read-only MCP diagnostic service over USB ADB stdio.
+- Added LAN Streamable HTTP diagnostics with temporary Bearer keys and a computer connection page, alongside USB ADB stdio.
 - Fixed diagonal movement stealing left- and right-edge back swipes while retaining vertical scrolling from the edges.
 - Added an MCP entry under Settings → Debugging, a gesture/virtual-button switch and a left/right Back-button layout choice.
 - Changed the maintainer credit on the About page to RichKobe; the recovery remains named Skyward.
