@@ -253,6 +253,8 @@ pub fn row(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, e: &FileRow, now: i64,
     if folder {
         chevron(c, t, cy, p.chevron);
     }
+    let line = m.dp(0.5);
+    c.fill_rect(x, c.h as f32 - line, m.w as f32 - x - m.dp(SIDE_DP), line, p.line.with_alpha(45));
 }
 
 /// A folder 40 units square scaled to `size`: an amber back with its tab,

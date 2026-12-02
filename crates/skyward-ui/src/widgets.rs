@@ -1419,12 +1419,12 @@ pub fn navigation_bar(t: &Theme, back_right: bool) -> Canvas {
     let cy = back.centre().1;
     let back_x = back.centre().0;
     let home_x = home.centre().0;
-    let size = t.m.dp(6.0);
+    let size = t.m.dp(8.0);
     let ink = t.pal.value;
     c.line(back_x + size * 0.65, cy - size, back_x - size * 0.45, cy, stroke, ink);
     c.line(back_x - size * 0.45, cy, back_x + size * 0.65, cy + size, stroke, ink);
     c.line(back_x - size * 0.45, cy, back_x + size * 1.0, cy, stroke, ink);
-    c.stroke_circle(home_x, cy, t.m.dp(6.4), stroke, ink);
+    c.stroke_circle(home_x, cy, t.m.dp(9.0), stroke, ink);
     c
 }
 
