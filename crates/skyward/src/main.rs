@@ -21,6 +21,7 @@ mod input;
 mod keys;
 #[cfg(target_os = "android")]
 mod merge;
+mod mcp;
 #[cfg(target_os = "android")]
 mod modules;
 #[cfg(target_os = "android")]
@@ -61,6 +62,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Serve read-only recovery diagnostics over the Model Context Protocol stdio transport.
+    #[cfg(target_os = "android")]
+    Mcp,
     /// Print what the About page shows, plus a partition summary.
     Info {
         /// Device configuration, e.g. devices/nezha.toml.
@@ -233,6 +237,10 @@ fn main() -> Result<()> {
     let started_as = std::env::args_os().next().unwrap_or_default();
     let name = Path::new(&started_as).file_name().unwrap_or_default();
     if name == "recovery" {
+        #[cfg(target_os = "android")]
+        if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("mcp")) {
+            return mcp::run();
+        }
         return recovery();
     }
     // Install scripts run the commands linked to this binary by their names.
@@ -253,6 +261,8 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Recovery => recovery(),
+        #[cfg(target_os = "android")]
+        Cmd::Mcp => mcp::run(),
         Cmd::Reboot { target } => {
             let p = Power::parse(&target).ok_or_else(|| anyhow!("unknown target {target:?}"))?;
             skyward_sys::power(p)

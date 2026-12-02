@@ -41,6 +41,7 @@ impl App {
         let t = self.theme();
         let m = t.m;
         let (slop, edge) = (m.dp(8.0), m.dp(20.0));
+        let edge_scroll_slop = m.dp(24.0);
         let scroll = self.top().1;
         let mut fx = Vec::new();
         let pressing = self.pressing();
@@ -144,7 +145,8 @@ impl App {
                             self.dirty = true;
                             Drag::Edge { start: x0, from_left, armed: false, x, cy: y0 - m.dp(CUE_LIFT_DP) }
                         }
-                        _ if dy.abs() > slop => {
+                        _ if dy.abs() > if at_edge.is_some() { edge_scroll_slop } else { slop }
+                            && (at_edge.is_none() || dy.abs() > dx.abs() * 2.0) => {
                             let history = self.frame.as_ref().and_then(|fr| fr.scrollback).filter(|(r, _)| r.contains(x0, y0 + scroll));
                             if let Some((_, pitch)) = history {
                                 self.scroll_history(y0, y, 0.0, pitch)
@@ -635,6 +637,42 @@ mod tests {
         app.touch(Touch::Move(320.0, 1610.0), &f, 0);
         app.touch(Touch::Up, &f, 0);
         assert_eq!(app.screen(), Screen::Home);
+    }
+
+    #[test]
+    fn a_diagonal_swipe_from_the_left_edge_goes_back() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Reboot, &f, &i);
+        let m = app.theme().m;
+        let y = 1600.0;
+        app.touch(Touch::Down(10.0, y), &f, 0);
+        app.touch(Touch::Move(10.0 + m.dp(15.0), y + m.dp(30.0)), &f, 8);
+        app.touch(Touch::Move(10.0 + m.dp(BACK_SWIPE_DP + 8.0), y + m.dp(30.0)), &f, 16);
+        app.touch(Touch::Up, &f, 32);
+        assert_eq!(app.screen(), Screen::Home);
+    }
+
+    #[test]
+    fn a_diagonal_swipe_from_the_right_edge_goes_back() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Reboot, &f, &i);
+        let m = app.theme().m;
+        let y = 1600.0;
+        app.touch(Touch::Down(m.w as f32 - 10.0, y), &f, 0);
+        app.touch(Touch::Move(m.w as f32 - 10.0 - m.dp(15.0), y + m.dp(30.0)), &f, 8);
+        app.touch(Touch::Move(m.w as f32 - 10.0 - m.dp(BACK_SWIPE_DP + 8.0), y + m.dp(30.0)), &f, 16);
+        app.touch(Touch::Up, &f, 32);
+        assert_eq!(app.screen(), Screen::Home);
+    }
+
+    #[test]
+    fn a_vertical_swipe_at_the_left_edge_still_scrolls() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Reboot, &f, &i);
+        let m = app.theme().m;
+        app.touch(Touch::Down(10.0, 1600.0), &f, 0);
+        app.touch(Touch::Move(10.0, 1600.0 + m.dp(30.0)), &f, 8);
+        assert!(matches!(app.drag, Drag::Scroll { .. }));
     }
 
     #[test]

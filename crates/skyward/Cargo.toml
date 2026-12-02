@@ -17,6 +17,7 @@ clap = { version = "4.5.51", features = ["derive"] }
 skyward-config = { path = "../skyward-config" }
 skyward-block = { path = "../skyward-block" }
 skyward-vab = { path = "../skyward-vab" }
+serde_json = "1.0.154"
 skyward-modules = { path = "../skyward-modules" }
 skyward-info = { path = "../skyward-info" }
 skyward-install = { path = "../skyward-install" }

@@ -19,7 +19,9 @@
 ### 更新内容
 
 - 新增 OnePlus Ace 5 Pro（PKR110）适配，目标固件为 `PKR110_16.0.5.701(CN01)`（ColorOS 16 / Android 16），以该版本的原厂 recovery 镜像为基础构建。
-- 发布未压缩的 `.img` 和 SHA-256 校验文件；刷机包安装器与 recovery 内更新直接下载、校验和刷写 `.img`。
+- 新增通过 USB ADB stdio 使用的只读 MCP 诊断服务，提供版本、设备、启动槽位、分区名称及系统更新状态查询。
+- 修复左右边缘返回手势被斜向移动误判为纵向滚动的问题，同时保留边缘竖向滚动。
+- 镜像文件名保留 `PKR110_16.0.5.701(CN01)` 中的括号；发布未压缩的 `.img` 和 SHA-256 校验文件，刷机包安装器与 recovery 内更新直接下载、校验和刷写 `.img`。
 - 将 fork 仓库改名为 `Skyward-for-PKR110`，并将 recovery 内更新检查和下载地址指向该仓库。
 
 ### 验证结果
@@ -35,7 +37,10 @@
 ### 尚未验证
 
 - 首次启动、屏幕显示、触摸和振动。
+- USB ADB stdio 上的 MCP 握手与五项只读工具，以及电脑端启动时 recovery 配置文件的读取。
 - ColorOS 16 的 data 解密、记住密码和文件访问。
 - WLAN、USB 文件传输及 recovery 中的 adb 行为。
 - 分区识别、备份与恢复、root 模块管理、槽位切换和双系统。
 - fastboot 首次刷入、recovery 内安装 `.img` 和 Skyward 在线更新。
+
+MCP 的电脑端配置方法见 [`docs/zh-CN/mcp.md`](docs/zh-CN/mcp.md)。

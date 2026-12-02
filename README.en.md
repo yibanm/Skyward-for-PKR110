@@ -76,6 +76,8 @@ Installing follows ksud's own steps: the zip is unpacked (`META-INF` left out, a
 
 ![Move files and flash partitions over USB](slides/en/out/09-computer.png)
 
+The recovery also offers a read-only MCP diagnostic service. A computer connected over USB uses ADB stdio to query the version, device, slots, partition names and update state. It opens no network port and has no erase or flash tool. See the [MCP guide](docs/en/mcp.md) for connection details and available tools.
+
 ### Wiping data
 
 ![Every choice says what it wipes](slides/en/out/10-wipe.png)
@@ -134,7 +136,7 @@ the phone in fastboot mode:
 
 ```sh
 sha256sum -c SHA256SUMS
-fastboot flash recovery skyward-v0.5.1-hummer-PKR110_16.0.5.701.CN01.img
+fastboot flash recovery "skyward-v0.5.1-hummer-PKR110_16.0.5.701(CN01).img"
 fastboot reboot recovery
 ```
 
@@ -183,14 +185,18 @@ These are upstream-supported devices and versions. They are references only; thi
 **Changes**
 
 - Added a OnePlus Ace 5 Pro build based on the stock recovery image from `PKR110_16.0.5.701(CN01)`.
-- Published the uncompressed `.img` and SHA-256 file; the installer and in-recovery updater handle `.img` directly.
+- Added a read-only MCP diagnostic service over USB ADB stdio.
+- Fixed diagonal movement stealing left- and right-edge back swipes while retaining vertical scrolling from the edges.
+- Kept the parentheses in `PKR110_16.0.5.701(CN01)` in the image filename. Published the uncompressed `.img` and SHA-256 file; the installer and in-recovery updater handle `.img` directly.
 - Pointed the fork, update checks and download links to `Skyward-for-PKR110`.
 
 **Validation:** GitHub Actions lint, automated tests and image build passed; the image has not been tested on a PKR110.
 
 **Not implemented:** No PKR110-specific feature gap has been confirmed so far; any confirmed gap will be listed in its release notes.
 
-**Not yet verified:** Boot, display, touch, vibration, decryption, networking, flashing, backup and restore, slot switching and dual boot on this device.
+**Not yet verified:** Boot, display, touch, vibration, the MCP connection and its five read-only tools, decryption, networking, flashing, backup and restore, slot switching and dual boot on this device.
+
+See the [MCP guide](docs/en/mcp.md) for the computer connection and tools.
 
 ## How dual boot works
 

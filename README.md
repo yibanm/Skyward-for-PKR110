@@ -64,6 +64,8 @@ Skyward 是用 Rust 从头编写的 recovery。本仓库只为 OnePlus Ace 5 Pro
 
 ![用数据线连接电脑，传文件和刷写分区](slides/zh-CN/out/09-computer.png)
 
+Recovery 还提供只读 MCP 诊断工具。电脑通过 ADB stdio 查询版本、机型、槽位、分区名称和系统更新状态；不会开放网络端口，也没有擦除或刷写工具。连接方式和可用工具见 [MCP 诊断说明](docs/zh-CN/mcp.md)。
+
 ### 清除数据
 
 ![每一项都写明会清除哪些内容](slides/zh-CN/out/10-wipe.png)
@@ -116,7 +118,7 @@ Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/yibanm
 
 ```sh
 sha256sum -c SHA256SUMS
-fastboot flash recovery skyward-v0.5.1-hummer-PKR110_16.0.5.701.CN01.img
+fastboot flash recovery "skyward-v0.5.1-hummer-PKR110_16.0.5.701(CN01).img"
 fastboot reboot recovery
 ```
 
@@ -147,14 +149,18 @@ Skyward 中的 adb 是 root shell，手机上无需授权：手机处于 recover
 **更新内容**
 
 - 新增基于 `PKR110_16.0.5.701(CN01)` 原厂 recovery 镜像的 OnePlus Ace 5 Pro 构建。
-- 发布未压缩的 `.img` 和 SHA-256 校验文件；安装器与 recovery 内更新直接处理 `.img`。
+- 新增可通过 USB ADB stdio 使用的只读 MCP 诊断服务。
+- 修复左右边缘返回手势被斜向滑动误判为纵向滚动的问题，并保留从屏幕边缘开始的竖向滚动。
+- 镜像文件名保留 `PKR110_16.0.5.701(CN01)` 中的括号；发布未压缩 `.img` 和 SHA-256 校验文件，安装器与 recovery 内更新直接处理 `.img`。
 - 将仓库、更新检查和下载地址切换到 `Skyward-for-PKR110`。
 
 **验证结果：** GitHub Actions 的 lint、自动化测试和镜像构建通过；未做 PKR110 真机验证。
 
 **尚未实现：** 目前没有已确认的 PKR110 专属功能缺项；发现后会在对应版本列出。
 
-**尚未验证：** 本机型的启动、屏幕、触摸、振动、解密、联网、刷写、备份恢复、槽位切换及双系统功能。
+**尚未验证：** 本机型的启动、屏幕、触摸、振动、MCP 真机连接与五项只读工具、解密、联网、刷写、备份恢复、槽位切换及双系统功能。
+
+电脑连接和 MCP 工具说明见 [MCP 诊断说明](docs/zh-CN/mcp.md)。
 
 ## 双系统的工作方式
 
