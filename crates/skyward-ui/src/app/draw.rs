@@ -335,10 +335,7 @@ impl App {
                 }
             }
         }
-        if self.state.navigation_buttons {
-            let bar = widgets::navigation_bar(&t, self.state.back_right);
-            out.lay(&bar, 0, (self.h as f32 - bar.h as f32).round() as i32, 1.0);
-        }
+        self.paint_navigation_bar(out, &t);
     }
 
     /// Draw the page shown as `view` has it: all of it but the status bar,
@@ -597,6 +594,17 @@ impl App {
         widgets::status_bar(out, &t, f, &self.bar(clock, info), t.pal.status);
         if let Some((text, _)) = &self.toast {
             widgets::toast(out, &t, f, text);
+        }
+        self.paint_navigation_bar(out, &t);
+    }
+
+    /// Draw the optional virtual navigation controls above every transient
+    /// layer, including the home/search morph where the normal page path is
+    /// intentionally short-circuited.
+    fn paint_navigation_bar(&self, out: &mut Canvas, t: &Theme) {
+        if self.state.navigation_buttons {
+            let bar = widgets::navigation_bar(t, self.state.back_right);
+            out.lay(&bar, 0, (self.h as f32 - bar.h as f32).round() as i32, 1.0);
         }
     }
 
@@ -899,5 +907,21 @@ mod tests {
         app.compose(&mut screen, &f, &i, "12:00", 4500);
         assert!(app.morph.is_none());
         assert_eq!(top(&screen), Some(home.ceil()));
+    }
+
+    #[test]
+    fn virtual_navigation_bar_stays_visible_during_the_search_transition() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.state.navigation_buttons = true;
+        let mut screen = Canvas::new(W, H);
+        tap_at(&mut app, &f, &i, Action::Open(Screen::Search), 1000);
+        app.compose(&mut screen, &f, &i, "12:00", 1067);
+        let theme = app.theme();
+        let bar = widgets::navigation_bar(&theme, app.state.back_right);
+        let y = H - bar.h;
+        let bar_bytes = (bar.h * W * 4) as usize;
+        assert_eq!(&screen.data[(y * W * 4) as usize..][..bar_bytes], &bar.data[..bar_bytes]);
+        assert!(app.morph.is_some(), "the assertion checks the navigation bar while the transition is moving");
     }
 }

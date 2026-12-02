@@ -60,7 +60,7 @@ impl App {
                 };
                 // The first page has nothing to go back to: its edges are
                 // like the rest of it.
-                let at_edge = side.filter(|_| self.stack.len() > 1 && !on_navigation);
+                let at_edge = side.filter(|_| self.stack.len() > 1 && !self.state.navigation_buttons && !on_navigation);
                 // A swipe in from an edge goes back over whatever the page is
                 // doing: a finger landing there leaves a gliding or springing
                 // page alone until it drags the page, and presses nothing.
@@ -669,6 +669,17 @@ mod tests {
         app.touch(Touch::Down(x, y), &f, 1000);
         app.touch(Touch::Up, &f, 1000);
         assert_eq!(app.screen(), Screen::Home, "Home stays left when Back moves right");
+    }
+
+    #[test]
+    fn virtual_button_mode_disables_edge_back_swipes() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Reboot, &f, &i);
+        app.state.navigation_buttons = true;
+        app.touch(Touch::Down(10.0, 1600.0), &f, 0);
+        app.touch(Touch::Move(400.0, 1600.0), &f, 16);
+        app.touch(Touch::Up, &f, 24);
+        assert_eq!(app.screen(), Screen::Reboot, "virtual mode keeps the edge gesture inert");
     }
 
     #[test]

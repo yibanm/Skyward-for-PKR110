@@ -40,16 +40,25 @@ impl App {
                 return self.arrive_at(s);
             }
             Action::Home => {
-                if self.screen() != Screen::Home || self.stack.len() > 1 {
-                    self.leave(false);
-                    self.stack = vec![(Screen::Home, 0.0, Focus::Unset)];
-                    self.settle_page();
-                    self.refresh();
-                } else if self.top().1 != 0.0 {
+                // Home is a convenience for leaving a few ordinary pages;
+                // use the same guarded path as Back so an in-progress job,
+                // an unsaved editor, or a pending stop cannot be abandoned.
+                let mut fx = Vec::new();
+                while self.stack.len() > 1 {
+                    let depth = self.stack.len();
+                    fx.extend(self.back(now));
+                    if self.stack.len() == depth {
+                        return fx;
+                    }
+                }
+                if self.screen() == Screen::Home && self.top().1 != 0.0 {
                     self.top_mut().1 = 0.0;
                     self.refresh();
                 }
-                return self.arrive_at(Screen::Home);
+                if self.screen() == Screen::Home {
+                    fx.extend(self.arrive_at(Screen::Home));
+                }
+                return fx;
             }
             Action::OpenData => return self.open_data(),
             Action::Skip => {
@@ -1020,5 +1029,20 @@ mod tests {
         app.touch(Touch::Up, &f, 0);
         assert_eq!(app.state.held, None);
         assert_eq!(app.state.search, "q");
+    }
+
+    #[test]
+    fn home_button_uses_back_guards_for_an_in_progress_job() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::FileJob, &f, &i);
+        app.state.job = Some(FileJob {
+            task: FileTask::Copy { path: "/from".into(), into: "/to".into() },
+            progress: None,
+            outcome: None,
+            stopping: false,
+        });
+        let fx = app.act(Action::Home, 0);
+        assert!(fx.is_empty());
+        assert_eq!(app.screen(), Screen::FileJob, "Home must not abandon a running job");
     }
 }
