@@ -6,12 +6,12 @@ Skyward provides read-only recovery diagnostics over LAN Streamable HTTP and USB
 
 1. Connect the recovery and the computer to the same trusted Wi-Fi network.
 2. Open Settings > Debugging > MCP and enable LAN MCP. The page shows the real endpoint and a new temporary access key.
-3. Open the displayed /connect URL on the computer. Enter the key, test the connection and use the separate address and key copy buttons. The page also generates client configuration.
+3. Open the displayed /connect URL on the computer. Enter the key, test the connection, and copy the endpoint, key, or complete client configuration.
 4. Choose Streamable HTTP in the MCP client and set the Authorization header to Bearer followed by the key.
 
 The server uses port 47655 and the /mcp endpoint. It binds only to the current Wi-Fi address. Turning it off or changing the Wi-Fi address stops it and clears the key. HTTP is unencrypted, so use a trusted LAN. Router client isolation can prevent the connection.
 
-Phone copy controls use a Recovery clipboard with a paste button in Terminal. Computer copy controls use the browser clipboard, falling back to text selection when needed. They are separate clipboards.
+The computer connection page's Copy configuration button copies the complete `mcpServers.skyward` JSON. Phone copies use the Recovery clipboard and can be pasted in Terminal. Computer copies use the browser clipboard, falling back to legacy copy when needed; the two clipboards are separate.
 
 The transport returns JSON without a session ID. POST notifications return 202, and GET event streams return 405. Requests have size and timeout limits and validate Host, Origin and Bearer authentication. Physical-device and desktop-client compatibility remains unverified.
 

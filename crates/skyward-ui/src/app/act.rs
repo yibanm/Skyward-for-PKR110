@@ -85,6 +85,17 @@ impl App {
                     self.say(l.among("已复制到 Recovery 剪贴板", "已複製到 Recovery 剪貼簿", "Copied to Recovery clipboard"), now);
                 }
             }
+            Action::CopyMcpConfiguration => {
+                if let Some(address) = self.state.mcp_address.as_deref()
+                    && !self.state.mcp_key.0.is_empty()
+                {
+                    self.state.clipboard = Secret(mcp_client_configuration(address, &self.state.mcp_key.0));
+                    self.say(
+                        l.among("客户端配置已复制到 Recovery 剪贴板", "用戶端設定已複製至 Recovery 剪貼簿", "Client config copied to Recovery clipboard"),
+                        now,
+                    );
+                }
+            }
             Action::PasteClipboard => {
                 if self.screen() == Screen::Terminal {
                     return vec![Effect::TermInput(self.state.clipboard.0.clone().into_bytes())];
@@ -1047,6 +1058,19 @@ impl App {
     }
 }
 
+fn mcp_client_configuration(address: &str, key: &str) -> String {
+    serde_json::to_string_pretty(&serde_json::json!({
+        "mcpServers": {
+            "skyward": {
+                "type": "http",
+                "url": address,
+                "headers": { "Authorization": format!("Bearer {key}") }
+            }
+        }
+    }))
+    .expect("MCP client configuration is JSON")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1086,6 +1110,25 @@ mod tests {
         assert_eq!(app.state.search, "Ab1| ");
         tap(&mut app, &f, &i, Action::Type(Cap::Show(Layer::Letters)));
         assert_eq!(app.state.layer, Layer::Letters);
+    }
+
+    #[test]
+    fn copying_mcp_configuration_puts_a_usable_json_object_on_the_recovery_clipboard() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Mcp, &f, &i);
+        let address = "http://192.168.1.50:47655/mcp";
+        let key = "test-key";
+        app.state.mcp_address = Some(address.into());
+        app.state.mcp_key = Secret(key.into());
+        app.refresh();
+
+        assert!(app.frame(&f, &i).hits.iter().any(|hit| hit.action == Action::CopyMcpConfiguration));
+        tap(&mut app, &f, &i, Action::CopyMcpConfiguration);
+
+        let config: serde_json::Value = serde_json::from_str(&app.state.clipboard.0).unwrap();
+        assert_eq!(config["mcpServers"]["skyward"]["type"], "http");
+        assert_eq!(config["mcpServers"]["skyward"]["url"], address);
+        assert_eq!(config["mcpServers"]["skyward"]["headers"]["Authorization"], format!("Bearer {key}"));
     }
 
     #[test]

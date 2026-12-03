@@ -114,12 +114,22 @@ fn connection(stream: &mut TcpStream, token: &str, authority: &str, call: fn(&st
 }
 
 const CONNECT: &str = r#"<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Skyward MCP</title>
-<style>body{font:16px system-ui;background:#f3f5f8;color:#18202c;max-width:640px;margin:40px auto;padding:24px}h1{font-size:28px}input{display:block;box-sizing:border-box;width:100%;padding:14px;font:inherit;margin:8px 0}button{padding:12px 20px;margin:8px 8px 20px 0;border:0;border-radius:8px;background:#1467df;color:white;font:inherit}pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;margin-top:20px}</style>
+<style>body{font:16px system-ui;background:#f3f5f8;color:#18202c;max-width:640px;margin:40px auto;padding:24px}h1{font-size:28px}input{display:block;box-sizing:border-box;width:100%;padding:14px;font:inherit;margin:8px 0}button{padding:12px 20px;margin:8px 8px 20px 0;border:0;border-radius:8px;background:#1467df;color:white;font:inherit}button:disabled{background:#aab5c6;color:#fff;cursor:not-allowed}pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;margin-top:20px}</style>
 <h1>Skyward MCP</h1><p>电脑和手机连接同一局域网，在 Recovery 的 MCP 页面查看密钥。</p>
 <label for="address">MCP 地址</label><input id="address" readonly><button onclick="copy('address')">复制地址</button>
 <label for="key">访问密钥</label><input id="key" autocomplete="off" spellcheck="false"><button onclick="copy('key')">复制密钥</button><button onclick="check()">测试连接</button><p id="status" role="status"></p>
-<p>传输方式选择 Streamable HTTP，请求头使用 Authorization: Bearer 加上访问密钥。</p><pre id="config"></pre>
-<script>address.value=location.origin+'/mcp';function config(){document.getElementById('config').textContent=JSON.stringify({mcpServers:{skyward:{type:'http',url:address.value,headers:{Authorization:'Bearer '+key.value}}}},null,2)}key.addEventListener('input',config);config();async function copy(id){const input=document.getElementById(id);try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(input.value)}else{input.select();if(!document.execCommand('copy'))throw Error('copy')}}catch(e){statusText('请选中文本后按 Ctrl+C 复制');return}statusText('已复制')}function statusText(text){document.getElementById('status').textContent=text}async function check(){try{const r=await fetch('/mcp',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key.value},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'connection-check',version:'1'}}})});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();if(j.error)throw Error(j.error.message);statusText('连接成功 · '+j.result.serverInfo.version)}catch(e){statusText('连接失败 · '+e.message)}}</script></html>"#;
+<p>传输方式选择 Streamable HTTP，请求头使用 Authorization: Bearer 加上访问密钥。</p><label for="config">MCP 客户端配置</label><pre id="config"></pre>
+<button id="copy-config" onclick="copyConfig()" disabled>复制配置</button>
+<script>
+address.value=location.origin+'/mcp';
+function config(){document.getElementById('config').textContent=JSON.stringify({mcpServers:{skyward:{type:'http',url:address.value,headers:{Authorization:'Bearer '+key.value}}}},null,2);document.getElementById('copy-config').disabled=!key.value.trim()}
+key.addEventListener('input',config);config();
+async function copyText(text){try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text)}else{const temporary=document.createElement('textarea');temporary.value=text;temporary.style.position='fixed';temporary.style.left='-9999px';document.body.appendChild(temporary);temporary.focus();temporary.select();const copied=document.execCommand('copy');temporary.remove();if(!copied)throw Error('copy')}}catch(e){statusText('复制失败，请手动选择文本复制');return false}statusText('已复制');return true}
+async function copy(id){return copyText(document.getElementById(id).value)}
+async function copyConfig(){if(!key.value.trim()){statusText('请先填写 Recovery 页面显示的访问密钥');key.focus();return false}return copyText(document.getElementById('config').textContent)}
+function statusText(text){document.getElementById('status').textContent=text}
+async function check(){try{const r=await fetch('/mcp',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key.value},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'connection-check',version:'1'}}})});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();if(j.error)throw Error(j.error.message);statusText('连接成功 · '+j.result.serverInfo.version)}catch(e){statusText('连接失败 · '+e.message)}}
+</script></html>"#;
 
 #[cfg(test)]
 mod tests {

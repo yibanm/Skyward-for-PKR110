@@ -277,6 +277,8 @@ pub enum Action {
     /// Put the virtual Back button on the right (`true`) or left.
     BackOrder(bool),
     CopyMcp(bool),
+    /// Copy the complete LAN MCP client configuration to the Recovery clipboard.
+    CopyMcpConfiguration,
     PasteClipboard,
     CaptureMenu,
     CaptureScreenshot,

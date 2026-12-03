@@ -14,7 +14,7 @@ use skyward_ui::app::{
     Action, Adding, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data, DownloadEnd,
     DownloadJob, EraseStop, Field, FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Have, Held, Install, ItemEnd, JobEnd, Key, Keys,
     ModuleJob, ModuleStage, MountFailure, MountRow, Part, PartKind, PartStop, Pick, Place, Region, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, State,
-    SystemChoice, SystemsWork, TermEnd, Touch, UsbDrive, UsbLink, SCREEN_OFF, listed,
+    SavedNetwork, Secret, SystemChoice, SystemsWork, TermEnd, Touch, UsbDrive, UsbLink, Wipe, SCREEN_OFF, listed,
 };
 use skyward_ui::canvas::Drawn;
 use skyward_ui::widgets::{self, Bar, Bolt, Cap, Layer};
@@ -162,19 +162,36 @@ fn main() -> Result<()> {
 
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let font_path = font_path()?;
-    let fonts = Fonts::load(&font_path, 0, root.join("resources/fonts/KirkMono-Regular.ttf"))?;
+    let mono_font_path = std::env::var_os("SKYWARD_MONO_FONT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("resources/fonts/KirkMono-Regular.ttf"));
+    let fonts = Fonts::load(&font_path, 0, mono_font_path)?;
     eprintln!("font: {}", font_path.display());
     for (tag, min, def, max) in fonts.axes() {
         eprintln!("axis {tag}: {min}..{max} (default {def})");
     }
 
-    if args.iter().any(|arg| arg == "--pkr110-review") {
-        let cfg = DeviceConfig::load(root.join("devices/hummer.toml"))?;
+    let poster_review = args.iter().any(|arg| arg == "--coolapk-poster-review");
+    if poster_review || args.iter().any(|arg| arg == "--pkr110-review") {
+        let config_path = std::env::var_os("SKYWARD_DEVICE_CONFIG")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root.join("devices/hummer.toml"));
+        let cfg = DeviceConfig::load(config_path)?;
         let info = hummer(&cfg);
         let (w, h) = (cfg.display.width, cfg.display.height);
         let ppd = cfg.display.density as f32 / 160.0;
-        for dark in [false, true] {
-            for (name, screen) in [
+        let screens: &[(&str, Screen)] = if poster_review {
+            &[
+                ("cover-home", Screen::Home),
+                ("feature-decrypt", Screen::Decrypt),
+                ("feature-wipe", Screen::Wipe),
+                ("feature-modules", Screen::Modules),
+                ("feature-mcp", Screen::Mcp),
+                ("feature-wlan-settings", Screen::Settings),
+                ("feature-wlan", Screen::Wlan),
+            ]
+        } else {
+            &[
                 ("settings", Screen::Settings),
                 ("navigation", Screen::Navigation),
                 ("buttons", Screen::VirtualNavigation),
@@ -184,15 +201,43 @@ fn main() -> Result<()> {
                 ("locations", Screen::FileRoot),
                 ("capture", Screen::Home),
                 ("keyboard", Screen::WlanAdd),
-            ] {
+            ]
+        };
+        for dark in if poster_review { vec![false] } else { vec![false, true] } {
+            for &(name, screen) in screens {
                 let mut app = opened(screen, w, h, ppd);
                 app.state.dark = dark;
                 app.state.navigation_buttons = true;
                 app.state.file_favorites = vec!["/storage/emulated/0/Download".into(), "/storage/emulated/0/DCIM".into(), "/".into()];
+                if poster_review {
+                    app.state.wlan_saved = vec![SavedNetwork {
+                        ssid: b"Skyward".to_vec(),
+                        name: "Skyward".into(),
+                        security: "Psk".into(),
+                        credential: Secret("preview-only".into()),
+                    }];
+                    app.state.remember_wlan = true;
+                    match screen {
+                        Screen::Decrypt => {
+                            app.data_waiting(Some((0, Keys::Digits)));
+                            app.set_kept(true);
+                        }
+                        Screen::Wipe => {
+                            app.act(Action::WipeItem(Wipe::AppData), 0);
+                        }
+                        Screen::Modules => app.set_modules(Ok(phone_modules())),
+                        Screen::Wlan => {
+                            let mut wlan = joined(Joining::Connected(router_link()));
+                            wlan.networks.truncate(3);
+                            app.state.wlan = Some(wlan);
+                        }
+                        _ => {}
+                    }
+                }
                 if screen == Screen::Mcp {
                     app.state.mcp_enabled = true;
                     app.state.mcp_address = Some("http://192.168.1.50:47655/mcp".into());
-                    app.state.mcp_key = skyward_ui::app::Secret("0123456789abcdef".repeat(3));
+                    app.state.mcp_key = skyward_ui::app::Secret("preview-only-not-a-valid-key".into());
                 }
                 if screen == Screen::Home {
                     app.state.screenshot_ball = true;

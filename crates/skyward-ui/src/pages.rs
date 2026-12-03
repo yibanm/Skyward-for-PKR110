@@ -591,12 +591,20 @@ pub fn mcp(cx: &Ctx) -> Frame {
             Row::new(l.among("密钥 · 点按复制", "金鑰 · 點按複製", "Access key · tap to copy")).subtitle(&s.mcp_key.0).trail(Trail::None),
         ]);
         out.extend(hits(&fields.rows, &[Action::CopyMcp(false), Action::CopyMcp(true)]));
-        y = fields.bottom;
+        let copy_config = widgets::button(
+            &mut c,
+            t,
+            f,
+            fields.bottom + t.m.dp(20.0),
+            l.among("复制客户端配置", "複製用戶端設定", "Copy client configuration"),
+        );
+        out.push(Hit { rect: copy_config, action: Action::CopyMcpConfiguration });
+        y = copy_config.y + copy_config.h + t.m.dp(12.0);
         let help = format!("{}/connect", address.trim_end_matches("/mcp"));
-        y = widgets::paragraph(&mut c, t, f, y, &format!("{}\n{help}", l.among("电脑浏览器打开此页面，可分别复制地址和密钥、查看配置并测试连接。", "電腦瀏覽器開啟此頁面，可分別複製位址和金鑰、查看設定並測試連線。", "Open this page on your computer to copy the address and key, view configuration and test the connection.")));
+        y = widgets::paragraph(&mut c, t, f, y, &format!("{}\n{help}", l.among("电脑浏览器打开此页面，可复制地址、密钥和客户端配置，并测试连接。", "電腦瀏覽器開啟此頁面，可複製位址、金鑰和用戶端設定，並測試連線。", "Open this page on your computer to copy the address, key or client configuration and test the connection.")));
     }
     y = widgets::section(&mut c, t, f, y, l.among("使用说明", "使用說明", "Instructions"));
-    y = widgets::paragraph(&mut c, t, f, y, l.among("传输选择 Streamable HTTP，请求头填写 Authorization: Bearer 后加密钥。手机复制使用 Recovery 剪贴板，可粘贴到终端。电脑端请用连接页的独立复制按钮。HTTP 明文传输，请在可信局域网使用。", "傳輸選擇 Streamable HTTP，請求標頭填寫 Authorization: Bearer 後加金鑰。手機複製使用 Recovery 剪貼簿，可貼到終端。電腦端請用連線頁的獨立複製按鈕。HTTP 明文傳輸，請在可信區域網路使用。", "Choose Streamable HTTP and set Authorization to Bearer followed by the key. Phone copy buttons use the Recovery clipboard, available in Terminal. Use the connection page to copy on the computer. Use HTTP on a trusted LAN."));
+    y = widgets::paragraph(&mut c, t, f, y, l.among("传输选择 Streamable HTTP，请求头填写 Authorization: Bearer 后加密钥。手机复制内容可粘贴到 Recovery 终端；电脑端配置请在连接页复制到系统剪贴板。HTTP 明文传输，请在可信局域网使用。", "傳輸選擇 Streamable HTTP，請求標頭填寫 Authorization: Bearer 後加金鑰。手機複製內容可貼到 Recovery 終端；電腦端設定請在連線頁複製到系統剪貼簿。HTTP 明文傳輸，請在可信區域網路使用。", "Choose Streamable HTTP and set Authorization to Bearer followed by the key. Phone copies can be pasted into the Recovery terminal; copy the computer client configuration from the connection page. HTTP is unencrypted, so use a trusted LAN."));
     y = widgets::section(&mut c, t, f, y, l.among("只读诊断", "唯讀診斷", "Read-only diagnostics"));
     y = widgets::paragraph(&mut c, t, f, y, "get_build_info · get_device_info · get_boot_status · list_partitions · get_update_status");
     Frame::new(t, fit(c, t, y), out, "MCP", top)
