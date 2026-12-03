@@ -170,7 +170,7 @@ fn main() -> Result<()> {
 
     if args.iter().any(|arg| arg == "--pkr110-review") {
         let cfg = DeviceConfig::load(root.join("devices/hummer.toml"))?;
-        let info = nezha(&cfg);
+        let info = hummer(&cfg);
         let (w, h) = (cfg.display.width, cfg.display.height);
         let ppd = cfg.display.density as f32 / 160.0;
         for dark in [false, true] {
@@ -1683,6 +1683,44 @@ fn whole_page(app: &mut App, f: &Fonts, info: &DeviceInfo) -> Canvas {
     }
     widgets::status_bar(&mut c, &t, f, &app.bar(CLOCK, info), t.pal.status);
     c
+}
+
+/// Representative Ace 5 Pro data for interface previews. Hardware identity
+/// and display values come from the device config; runtime readings are
+/// examples only.
+fn hummer(cfg: &DeviceConfig) -> DeviceInfo {
+    DeviceInfo {
+        model: cfg.device.model.clone(),
+        codename: cfg.device.codename.clone(),
+        soc: cfg.device.soc.clone(),
+        cpu: Cpu { cores: 8, max_khz: Some(4_320_000) },
+        ram_kib: 15_472_464,
+        panel: Some((cfg.display.width, cfg.display.height)),
+        screen: cfg.display.diagonal,
+        os_version: Some("PKR110_16.0.5.701(CN01)".into()),
+        android: Some("16".into()),
+        locale: Some("zh-CN".into()),
+        time_zone: Some("Asia/Shanghai".into()),
+        security_patch: Some(PatchLevel { year: 2026, month: 10, day: 1 }),
+        kernel: "6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k".into(),
+        storage: Storage { total: 1_039_535_157_248, free: Some(620_652_802_048) },
+        battery: Some(Battery {
+            level: 95,
+            charge: Charge::Charging,
+            temp: Some(350),
+            health: Some("Good".into()),
+            cycles: Some(300),
+            design: Some(6_800_000),
+            full: Some(6_543_000),
+            voltage: Some(4_442_000),
+            // The recovery has no fast charging handshake with the charger.
+            quick: false,
+            plugged: true,
+        }),
+        slot: Some(Slot::B),
+        snapshot: SnapshotState::None,
+        boot: Boot { unlocked: Some(true), verified: Some("orange".into()) },
+    }
 }
 
 /// Xiaomi 17 Ultra by Leica as `skyward info` read it on 2026-10-18 (the

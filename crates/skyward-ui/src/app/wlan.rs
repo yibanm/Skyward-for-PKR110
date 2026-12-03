@@ -158,6 +158,39 @@ mod tests {
     }
 
     #[test]
+    fn selecting_a_saved_network_reuses_its_credential_unless_it_is_already_joined() {
+        let mut app = App::new(Screen::Wlan, W, H, PPD);
+        let credential = Secret("saved-network-credential".into());
+        app.state.wlan_saved.push(SavedNetwork {
+            ssid: b"Skyward".to_vec(),
+            name: "Skyward".into(),
+            security: "Psk".into(),
+            credential: credential.clone(),
+        });
+        app.state.wlan = Some(Wlan {
+            power: Power::On,
+            networks: vec![network("Skyward", -40, Security::Psk)],
+            joined: None,
+        });
+
+        assert_eq!(
+            app.act(Action::JoinNetwork(0), 0),
+            vec![Effect::JoinWlan {
+                ssid: b"Skyward".to_vec(),
+                name: "Skyward".into(),
+                security: Security::Psk,
+                password: credential,
+            }],
+            "a disconnected saved network uses its stored credential"
+        );
+
+        app.set_wlan(connected("Skyward"));
+        app.state.wlan.as_mut().unwrap().networks = vec![network("Skyward", -40, Security::Psk)];
+        assert!(app.act(Action::JoinNetwork(0), 0).is_empty());
+        assert_eq!(app.screen(), Screen::WlanNetwork, "a connected network opens its details");
+    }
+
+    #[test]
     fn the_wlan_page_joins_a_network_with_its_password_and_leaves_it() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Home, W, H, PPD);

@@ -580,15 +580,14 @@ impl App {
                 }
             }
             Action::JoinNetwork(i) => {
-                let network = self.state.wlan.as_ref().and_then(|wlan| wlan.networks.get(i));
-                if let Some((network, saved)) = network.and_then(|network| self.state.wlan_saved.iter().find(|saved| saved.ssid == network.ssid).map(|saved| (network, saved))) {
-                    return vec![Effect::JoinWlan { ssid: network.ssid.clone(), name: network.name.clone(), security: network.security, password: saved.credential.clone() }];
-                }
                 let w = self.state.wlan.as_ref().expect("networks show on a phone whose WLAN is brought up");
                 // A scan may have changed the list since the page was drawn.
                 let Some(network) = w.networks.get(i).cloned() else { return Vec::new() };
                 if w.joined.as_ref().is_some_and(|j| j.ssid == network.ssid) {
                     return self.act(Action::OpenJoined, now);
+                }
+                if let Some(saved) = self.state.wlan_saved.iter().find(|saved| saved.ssid == network.ssid) {
+                    return vec![Effect::JoinWlan { ssid: network.ssid, name: network.name, security: network.security, password: saved.credential.clone() }];
                 }
                 match network.security {
                     Security::Wep => self.say(l.pick(texts::toast::WEP_UNSUPPORTED), now),
