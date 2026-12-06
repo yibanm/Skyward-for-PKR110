@@ -259,6 +259,10 @@ impl Fonts {
         // One copy of the bytes backs every weight instance.
         let data = leak(path.as_ref())?;
         let mono_data = leak(mono.as_ref())?;
+        Self::from_bytes(data, index, mono_data, w)
+    }
+
+    fn from_bytes(data: &'static [u8], index: u32, mono_data: &'static [u8], w: &Weights) -> Result<Self> {
         let face = |wght: f32| Face::new(data, index, wght);
         Ok(Fonts {
             title: face(w.title)?,
@@ -299,8 +303,12 @@ impl Fonts {
 /// The typefaces the recovery image carries, from the repository.
 #[cfg(test)]
 pub(crate) fn bundled() -> Fonts {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/fonts");
-    Fonts::load(format!("{dir}/MiSansVF.ttf"), 0, format!("{dir}/KirkMono-Regular.ttf")).unwrap()
+    Fonts::from_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/fonts/MiSansVF.ttf")),
+        0,
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/fonts/KirkMono-Regular.ttf")),
+        &STOCK_WEIGHTS,
+    ).unwrap()
 }
 
 #[cfg(test)]

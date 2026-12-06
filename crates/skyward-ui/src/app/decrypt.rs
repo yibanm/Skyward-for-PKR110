@@ -132,6 +132,7 @@ impl App {
 
     /// The data partition did not open, and why.
     pub fn data_failed(&mut self, why: String) {
+        self.report_error(&why, 0);
         self.state.data = Data::Failed(why);
         // Opened behind the pages, it says why on the page that opens it.
         if self.screen() == Screen::Home {
@@ -147,7 +148,7 @@ impl App {
             *checking = false;
         }
         self.refresh();
-        self.report(&why, now);
+        self.report_error(&why, now);
     }
 
     /// Open the data partition, the decrypt page saying so meanwhile.
@@ -325,6 +326,8 @@ mod tests {
         let mut app = App::new(Screen::Decrypt, W, H, PPD);
         app.arrive();
         app.data_failed("KeyMint is not running".into());
+        assert!(app.popup_hits().iter().any(|hit| hit.action == Action::ExportDiagnosticLogs));
+        tap(&mut app, &f, &i, Action::ClosePopup);
         assert_eq!(tap(&mut app, &f, &i, Action::OpenData), vec![Effect::OpenData]);
         assert_eq!(app.state.data, Data::Opening);
     }

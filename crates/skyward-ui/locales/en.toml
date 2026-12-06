@@ -584,7 +584,7 @@ cant_go_back = "Once merged, the system from before the update can't come back."
 [relabel]
 rules_unread = "Couldn't read the system's SELinux rules: {why}"
 what = "Gives the files in the data partition the SELinux contexts the installed system's rules give them. App data stays as it is."
-data_erased = "The data partition was wiped."
+data_erased = "Cannot repair while data is unavailable. Repairing SELinux contexts does not erase data. Open the data partition in Decrypt first."
 open_first = "Open the data partition in Decrypt first."
 checked = "{checked} of {total} checked"
 nothing_needed = "Every file's SELinux context is right, so nothing needed fixing."
@@ -800,6 +800,8 @@ verify_signatures = "Verify zip signatures"
 verify_signatures_note = "When on, only zips signed with this phone's official keys install."
 flash_skyward_again = "Flash Skyward again"
 flash_skyward_again_note = "When on, Skyward goes back into the recovery partitions a system update or flashable zip writes over."
+skip_device_check = "Skip the phone check"
+skip_device_check_note = "When on, a package goes in without being checked to be for this phone; one made for another phone may leave this one unable to start."
 
 # How installing from each source is named: on the install page, and as
 # the title of the page that installs.
@@ -1599,3 +1601,6 @@ failed = "The module couldn't be installed"
 [root_modules.count]
 one = "{n} module"
 other = "{n} modules"
+
+[shade]
+title = "Control centre"

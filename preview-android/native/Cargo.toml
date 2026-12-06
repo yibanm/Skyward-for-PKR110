@@ -1,0 +1,27 @@
+[package]
+name = "skyward-android-preview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1"
+gif = "0.14.1"
+jni = "0.21.1"
+serde_json = "1.0.154"
+skyward-ui = { path = "../../crates/skyward-ui" }
+skyward-info = { path = "../../crates/skyward-info" }
+skyward-install = { path = "../../crates/skyward-install" }
+skyward-net = { path = "../../crates/skyward-net" }
+skyward-root = { path = "../../crates/skyward-root" }
+skyward-systems = { path = "../../crates/skyward-systems" }
+skyward-vab = { path = "../../crates/skyward-vab" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"

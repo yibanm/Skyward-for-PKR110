@@ -51,6 +51,20 @@ mod tests {
     use crate::app::testing::*;
 
     #[test]
+    fn unavailable_data_blocks_relabel_without_implying_or_starting_a_wipe() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Relabel, W, H, PPD);
+        app.state.data = Data::Erased;
+        app.refresh();
+        assert!(swipe(&mut app, &f, &i, Confirm::Relabel).is_empty());
+        assert_eq!(app.state.data, Data::Erased);
+        let message = toast(&app).unwrap();
+        assert!(message.contains("修复上下文不会清除数据"));
+        assert!(!message.contains("分区已清除"));
+        assert!(app.state.relabel.is_none());
+    }
+
+    #[test]
     fn relabeling_starts_once_the_data_partition_is_open_and_its_page_follows_it() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Advanced, W, H, PPD);

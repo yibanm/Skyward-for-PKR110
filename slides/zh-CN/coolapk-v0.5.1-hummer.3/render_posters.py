@@ -87,11 +87,11 @@ def pill(draw: ImageDraw.ImageDraw, xy, label: str, size=38, fill=(255,255,255,2
     return width, height
 
 
-def section_header(im: Image.Image, index: int, title: str, x: int):
+def section_header(im: Image.Image, index: int, title: str, x: int, total: int = 3):
     d = ImageDraw.Draw(im)
     draw_text(d, (x + 128, 101), "SKYWARD RECOVERY", 38, NAVY, True)
     draw_text(d, (x + 128, 146), "FOR ONEPLUS ACE 5 PRO", 23, MUTED, True)
-    pill(d, (x + 1660, 100), f"{index:02d} / 03", 30,
+    pill(d, (x + 1660, 100), f"{index:02d} / {total:02d}", 30,
          fill=(255,255,255,180), color=MUTED, outline=(220,227,242,220), pad_x=22, pad_y=13)
     d.line((x + 128, 205, x + 2032, 205), fill=(255,255,255,210), width=3)
 
@@ -116,12 +116,18 @@ def load_ui(name: str) -> Image.Image:
 
 def device(im: Image.Image, screen: Image.Image, x: int, y: int, width: int, height: int):
     # Preserve the original recovery screenshot and frame it as a phone display.
+    available_width, available_height = width - 26, height - 26
+    scale = min(available_width / screen.width, available_height / screen.height)
+    iw, ih = round(screen.width * scale), round(screen.height * scale)
+    fitted_width, fitted_height = iw + 26, ih + 26
+    x += (width - fitted_width) // 2
+    y += (height - fitted_height) // 2
+    width, height = fitted_width, fitted_height
     frame = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     fd = ImageDraw.Draw(frame)
     fd.rounded_rectangle((0, 0, width-1, height-1), radius=86,
                          fill=(28, 36, 54, 255), outline=(255,255,255,230), width=5)
-    iw, ih = width - 26, height - 26
-    image = ImageOps.fit(screen, (iw, ih), method=LANCZOS, centering=(0.5, 0.42))
+    image = screen.resize((iw, ih), LANCZOS)
     mask = Image.new("L", (iw, ih), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, iw-1, ih-1), radius=68, fill=255)
     frame.paste(image, (13, 13), mask)
@@ -171,12 +177,12 @@ def render():
     d = ImageDraw.Draw(im)
     draw_text(d, (x+145, 310), "OnePlus Ace 5 Pro", 47, BLUE, True)
     draw_text(d, (x+135, 405), "Recovery\n更新了。", 168, NAVY, True, spacing=8)
-    draw_text(d, (x+145, 840), "Skyward v0.5.1-hummer.3", 58, INK, True)
+    draw_text(d, (x+145, 840), "Skyward v0.5.1", 58, INK, True)
     pill(d, (x+145, 935), "PKR110  ·  ColorOS 16  ·  Android 16", 30,
          fill=(255,255,255,215), color=MUTED, outline=(255,255,255,255), pad_x=25, pad_y=14)
     draw_text(d, (x+145, 1160), "把解密、清理、Root 模块和\nWi-Fi 管理放回 Recovery。", 48, MUTED, False, spacing=22)
     pill(d, (x+145, 1420), "本次分支更新", 32, fill=(225,235,255,240), color=BLUE)
-    device(im, load_ui("cover-home-light-whole.png"), x+1080, 845, 850, 1870)
+    device(im, load_ui("cover-home-light.png"), x+1080, 845, 850, 1870)
     info_card(im, (x+140, 1810, x+975, 2180), "围绕 hummer 适配", [
         "OnePlus Ace 5 Pro · PKR110",
         "以 ColorOS 16 原厂固件构建",
@@ -192,8 +198,8 @@ def render():
     draw_text(d, (x+145, 625), "两项常用操作，各自独立。", 43, MUTED)
     pill(d, (x+175, 720), "记住锁屏密码", 32, fill=(255,255,255,225), color=BLUE)
     pill(d, (x+1135, 720), "保留内部存储", 32, fill=(255,255,255,225), color=BLUE)
-    device(im, load_ui("feature-decrypt-light-whole.png"), x+170, 825, 830, 1570)
-    device(im, load_ui("feature-wipe-light-whole.png"), x+1160, 825, 830, 1570)
+    device(im, load_ui("feature-decrypt-light.png"), x+170, 825, 830, 1570)
+    device(im, load_ui("feature-wipe-light.png"), x+1160, 825, 830, 1570)
     info_card(im, (x+140, 2460, x+1050, 2730), "开机自动解密", [
         "密码以明文保存在 /metadata；按需开启。",
     ], small=True)
@@ -210,9 +216,9 @@ def render():
     pill(d, (x+145, 620), "ROOT 模块管理", 28, fill=(255,255,255,225), color=BLUE)
     pill(d, (x+785, 620), "Wi-Fi 自动重连", 28, fill=(255,255,255,225), color=BLUE)
     pill(d, (x+1425, 620), "MCP 配置复制", 28, fill=(255,255,255,225), color=BLUE)
-    device(im, load_ui("feature-modules-light-whole.png"), x+140, 755, 600, 1320)
-    device(im, load_ui("feature-wlan-light-whole.png"), x+780, 755, 600, 1320)
-    device(im, load_ui("feature-mcp-light-whole.png"), x+1420, 755, 600, 1320)
+    device(im, load_ui("feature-modules-light.png"), x+140, 755, 600, 1320)
+    device(im, load_ui("feature-wlan-light.png"), x+780, 755, 600, 1320)
+    device(im, load_ui("feature-mcp-light.png"), x+1420, 755, 600, 1320)
     info_card(im, (x+140, 2160, x+735, 2490), "管理已装模块", [
         "启用 / 禁用 / 移除",
         "也可从 ZIP 安装。",
@@ -227,8 +233,8 @@ def render():
     ], small=True)
     glass_panel(im, (x+140, 2520, x+2020, 2750), radius=28,
                 fill=(255,255,255,218), outline=(255,255,255,240))
-    draw_text(d, (x+175, 2570), "上游已有：锁屏解密、内部存储可单独保留。", 30, MUTED, True)
-    draw_text(d, (x+175, 2622), "本分支新增：记住密码、Root 模块、Wi-Fi 凭据与 MCP。", 30, BLUE, True)
+    draw_text(d, (x+175, 2570), "适配分支支持：锁屏解密、后台自动解密与 Root 模块管理。", 30, MUTED, True)
+    draw_text(d, (x+175, 2622), "本次更新：Wi-Fi 凭据保存、导航设置、截屏 GIF 和 MCP。", 30, BLUE, True)
     draw_text(d, (x+175, 2672), "连接配置使用完整 JSON，一键复制给电脑端 MCP 客户端。", 30, MUTED, True)
     continuity_ribbon(im, x, 2)
 

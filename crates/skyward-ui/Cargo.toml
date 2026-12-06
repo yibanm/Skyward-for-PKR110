@@ -8,6 +8,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+scrypt = { version = "0.11.0", default-features = false }
+getrandom = "0.2.17"
+subtle = "2.6.1"
 anyhow = { workspace = true }
 ab_glyph = "0.2.32"
 # The stock status bar's outlines are filled as glyphs are.

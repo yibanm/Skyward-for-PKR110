@@ -57,6 +57,7 @@ impl App {
     /// The root solution and the modules it serves, as the runtime read
     /// them, or why it could not.
     pub fn set_modules(&mut self, store: Result<Store, String>) {
+        if let Err(why) = &store { self.report_error(why, 0); }
         self.state.modules = Some(store);
         self.refresh();
     }
@@ -64,7 +65,7 @@ impl App {
     /// What was to be done to a module was not done: why.
     pub fn modules_failed(&mut self, why: &str, now: u64) {
         self.refresh();
-        self.say(why, now);
+        self.report_error(why, now);
     }
 
     /// A zip was chosen for the modules page, `path` from the top of
@@ -263,6 +264,33 @@ mod tests {
         app.set_modules(Ok(Store { modules: vec![module("busybox", "Busybox", Some("1.36"), true), module("zram", "Zram", None, true)], ..store() }));
         assert!(app.state.module_at(0).expect("the module").disabled, "left out, which the read says too");
         assert_eq!(tap(&mut app, &f, &i, Action::ModuleServed(0)), vec![Effect::SetModuleServed { id: "busybox".into(), served: true }]);
+    }
+
+    #[test]
+    fn long_inventory_without_a_recognized_manager_keeps_the_last_target_and_footer() {
+        let (f, i) = (fonts(), info()); let mut app = App::new(Screen::Modules, 540, 1188, 1.5);
+        app.state.data = Data::Open;
+        let modules: Vec<_> = (0..60).map(|k| module(&format!("demo{k}"), "同名示例 · 长标题和多种状态", None, false)).collect();
+        app.set_modules(Ok(Store { installed: None, modules }));
+        let theme = app.theme(); let frame = app.frame(&f, &i); let rows = frame.rows.as_ref().unwrap();
+        assert_eq!(rows.count(), 61); assert_eq!(frame.canvas.h, theme.m.h); assert!(rows.bottom() > 5.0 * 1188.0);
+        let last = frame.hits.iter().find(|h| h.action == Action::ModuleRemoved(59)).unwrap().rect;
+        let footer = frame.hits.iter().find(|h| h.action == Action::ModuleFile(Place::Storage)).unwrap().rect;
+        assert!(last.y + last.h < footer.y && footer.y + footer.h < frame.height(&theme));
+        app.top_mut().1 = last.centre().1 - 594.0;
+        let mut screen = Canvas::new(540, 1188); app.compose(&mut screen, &f, &i, "12:00", 1000);
+        assert!(app.drawn.iter().any(|(i, _)| *i == 59)); assert!(app.drawn.len() < 15);
+        let (x, y) = last.centre(); let y = y - app.top().1;
+        app.touch(Touch::Down(x, y), &f, 1100); assert!(app.touch(Touch::Up, &f, 1160).is_empty());
+        assert!(app.state.popup.as_ref().unwrap().message.contains("demo59"));
+        app.state.modules.as_mut().unwrap().as_mut().unwrap().modules.rotate_right(1);
+        assert_eq!(app.act(Action::ConfirmDestructive, 1300), vec![Effect::SetModuleRemoved { id:"demo59".into(), removed:true }]);
+    }
+    #[test]
+    fn a_manager_with_zero_modules_still_offers_an_install_source() {
+        let (f,i)=(fonts(),info()); let mut app = page(&f,&i); app.set_modules(Ok(Store { modules: vec![], ..store() }));
+        assert!(app.frame(&f,&i).hits.iter().any(|h| h.action==Action::ModuleFile(Place::Storage)));
+        assert!(!app.frame(&f,&i).hits.iter().any(|h| h.action==Action::Confirm(Confirm::DisableModules)));
     }
 
     #[test]

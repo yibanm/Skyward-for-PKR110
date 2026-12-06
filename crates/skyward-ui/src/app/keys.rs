@@ -456,8 +456,10 @@ mod tests {
         app.key(Key::Power, 3000);
         app.tick(3000 + SLIDE_MS * 2);
         assert_eq!(app.state.confirm, 1.0, "the knob stops at the end");
-        assert_eq!(app.key_up(Key::Power, 3000 + SLIDE_MS * 2), vec![Effect::Reboot(TARGETS[0])], "let go there, it confirms");
+        assert!(app.key_up(Key::Power, 3000 + SLIDE_MS * 2).is_empty(), "key release opens confirmation without rebooting");
+        assert_eq!(tap_at(&mut app, &f, &i, Action::ConfirmDestructive, 3000 + SLIDE_MS * 2), vec![Effect::Reboot(TARGETS[0])]);
         assert_eq!(app.state.confirm, 0.0);
+        light_on(&mut app, &f, &i, Stop::Hit(Action::Confirm(Confirm::Reboot)));
         app.key(Key::Power, 6000);
         app.tick(6000 + SLIDE_MS);
         app.touch(Touch::Down(W as f32 / 2.0, 200.0), &f, 6000 + SLIDE_MS);

@@ -503,7 +503,7 @@ cant_go_back = "合併後無法回到更新前的系統。"
 [relabel]
 rules_unread = "無法讀取系統的 SELinux 規則：{why}"
 what = "按已安裝系統的規則，重新設定 data 分割區中檔案的 SELinux 上下文，應用程式資料保持不變。"
-data_erased = "data 分割區已清除。"
+data_erased = "暫無法修復：data 分割區目前無法使用。修復上下文不會清除資料，請先在「解密」中開啟 data 分割區。"
 open_first = "暫時無法修復，需先在「解密」中開啟 data 分割區。"
 checked = "已檢查 {checked} 項，共 {total} 項"
 nothing_needed = "全部檔案的 SELinux 上下文都正確，無需修復。"
@@ -704,6 +704,8 @@ verify_signatures = "驗證刷機包簽章"
 verify_signatures_note = "開啟後，僅安裝帶有本機官方簽章的刷機包。"
 flash_skyward_again = "自動重新刷入 Skyward"
 flash_skyward_again_note = "開啟後，安裝系統更新或刷機包時被覆寫的 recovery 分割區將重新刷入 Skyward。"
+skip_device_check = "跳過機型校驗"
+skip_device_check_note = "開啟後不再核對安裝包與備份是否屬於本機，寫入其他機型的內容可能導致手機無法開機。"
 
 [install.title]
 from_computer = "透過電腦安裝"
@@ -1425,3 +1427,6 @@ installed = "模組已安裝"
 failed = "模組未能安裝"
 [root_modules.count]
 other = "{n} 個模組"
+
+[shade]
+title = "控制中心"

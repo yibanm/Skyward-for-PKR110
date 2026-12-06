@@ -44,6 +44,7 @@ fn methods_of(sdk: u32) -> Methods {
 /// The recovery's own version, which its property files give.
 const SDK: &str = "ro.build.version.sdk";
 
+#[cfg(target_os = "android")]
 fn methods() -> Result<Methods> {
     let sdk = skyward_sys::prop(SDK).with_context(|| format!("the recovery says no {SDK}"))?;
     Ok(methods_of(sdk.parse().with_context(|| format!("{SDK} is {sdk:?}"))?))

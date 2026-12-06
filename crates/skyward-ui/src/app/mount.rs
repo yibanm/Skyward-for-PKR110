@@ -39,6 +39,7 @@ impl App {
     /// The runtime could not mount or unmount a partition: the mount page
     /// says so, and why.
     pub fn mount_failed(&mut self, failure: MountFailure) {
+        self.report_error(&format!("{failure:?}"), 0);
         self.state.mount_failure = Some(failure);
         self.refresh();
     }
@@ -92,8 +93,10 @@ mod tests {
         assert!(frame.hits.iter().any(|h| h.action == Action::MountToggle(1)), "the second partition has a toggle");
         assert!(!frame.hits.iter().any(|h| matches!(h.action, Action::Toggle(_))), "partitions mount read-only");
         // A mounted partition unmounts, an unmounted one mounts.
-        assert_eq!(app.act(Action::MountToggle(0), 0), vec![Effect::Unmount("system".into())]);
-        assert_eq!(app.act(Action::MountToggle(1), 0), vec![Effect::Mount("vendor".into())]);
+        assert!(app.act(Action::MountToggle(0), 0).is_empty());
+        assert_eq!(app.act(Action::ConfirmDestructive, 1), vec![Effect::Unmount("system".into())]);
+        assert!(app.act(Action::MountToggle(1), 2).is_empty());
+        assert_eq!(app.act(Action::ConfirmDestructive, 3), vec![Effect::Mount("vendor".into())]);
     }
 
     #[test]
@@ -122,9 +125,13 @@ mod tests {
         let failure = MountFailure { mounting: true, base: "vendor".into(), detail: "mount vendor_b: no filesystem".into() };
         app.mount_failed(failure.clone());
         assert_eq!(app.state.mount_failure, Some(failure.clone()));
-        assert_eq!(app.act(Action::MountToggle(0), 0), vec![Effect::Mount("vendor".into())]);
+        tap(&mut app, &f, &i, Action::ClosePopup);
+        assert!(app.act(Action::MountToggle(0), 0).is_empty());
+        assert_eq!(app.act(Action::ConfirmDestructive, 1), vec![Effect::Mount("vendor".into())]);
         assert_eq!(app.state.mount_failure, None, "trying again clears it");
         app.mount_failed(failure);
+        app.key(Key::Back, 0);
+        assert_eq!(app.screen(), Screen::Mount, "back dismisses the error before leaving the page");
         app.key(Key::Back, 0);
         assert_eq!(app.screen(), Screen::Home);
         assert_eq!(app.state.mount_failure, None, "leaving the page clears it");

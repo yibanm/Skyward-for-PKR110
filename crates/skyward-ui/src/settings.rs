@@ -5,8 +5,8 @@
 //! a time zone by its name in the tz database, a part or a place by its
 //! name, so a later version that lists them otherwise reads them the same.
 
-use crate::app::{FileRoot, FileSort, Place, State, SystemZone, SCREEN_OFF, TIME_ZONES};
 use crate::Lang;
+use crate::app::{FileRoot, FileSort, Place, SCREEN_OFF, State, SystemZone, TIME_ZONES};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
@@ -56,10 +56,12 @@ pub struct Settings {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    pub confirm_operations: bool,
     pub screenshot_ball: bool,
     pub screenshot_ball_x: f32,
     pub screenshot_ball_y: f32,
     pub remember_wlan: bool,
+    pub auto_wlan: bool,
     pub wlan_networks: Vec<crate::app::SavedNetwork>,
     pub navigation_buttons: bool,
     pub back_right: bool,
@@ -82,6 +84,8 @@ pub struct Install {
     /// Skyward goes back into the recovery partitions an install writes
     /// over.
     pub keep_recovery: bool,
+    /// A package is installed without being checked to be for this phone.
+    pub skip_device_check: bool,
 }
 
 /// What a backup takes and where it goes.
@@ -146,11 +150,17 @@ impl Settings {
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
+            confirm_operations: state.confirm_operations,
             screenshot_ball: state.screenshot_ball,
             screenshot_ball_x: state.screenshot_ball_x,
             screenshot_ball_y: state.screenshot_ball_y,
             remember_wlan: state.remember_wlan,
-            wlan_networks: if state.remember_wlan { state.wlan_saved.clone() } else { Vec::new() },
+            auto_wlan: state.auto_wlan,
+            wlan_networks: if state.remember_wlan {
+                state.wlan_saved.clone()
+            } else {
+                Vec::new()
+            },
             navigation_buttons: state.navigation_buttons,
             back_right: state.back_right,
             file_root: state.file_root.path().to_string(),
@@ -159,10 +169,15 @@ impl Settings {
                 FileSort::Size => "size",
                 FileSort::Modified => "modified",
                 FileSort::Type => "type",
-            }.to_string(),
+            }
+            .to_string(),
             file_sort_descending: state.file_sort_descending,
             file_favorites: state.file_favorites.clone(),
-            install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery },
+            install: Install {
+                check_signature: state.check_signature,
+                keep_recovery: state.keep_recovery,
+                skip_device_check: state.skip_device_check,
+            },
             backup: Backup {
                 parts: names(&state.backup, &PARTS),
                 to: match state.backup_to {
@@ -174,7 +189,10 @@ impl Settings {
                 compress: state.compress,
                 verify: state.verify,
             },
-            logs: Logs { kinds: names(&state.logs, &LOGS), to: LOG_PLACES[state.logs_to].to_string() },
+            logs: Logs {
+                kinds: names(&state.logs, &LOGS),
+                to: LOG_PLACES[state.logs_to].to_string(),
+            },
         }
     }
 
@@ -190,12 +208,16 @@ impl Settings {
 
     /// The language chosen on the language page.
     pub fn chosen(&self) -> Option<Lang> {
-        self.language.as_deref().and_then(|tag| Lang::for_locale(tag).ok())
+        self.language
+            .as_deref()
+            .and_then(|tag| Lang::for_locale(tag).ok())
     }
 
     /// The language the pages last spoke.
     pub fn spoken(&self) -> Option<Lang> {
-        self.spoken.as_deref().and_then(|tag| Lang::for_locale(tag).ok())
+        self.spoken
+            .as_deref()
+            .and_then(|tag| Lang::for_locale(tag).ok())
     }
 
     /// Put the settings into `state`, each that is one the pages can show:
@@ -210,14 +232,21 @@ impl Settings {
         if (0.0..=1.0).contains(&self.brightness) {
             state.brightness = self.brightness;
         }
-        if let Some(at) = SCREEN_OFF.iter().position(|off| off.map_or(0, |ms| ms / 1000) == self.screen_off) {
+        if let Some(at) = SCREEN_OFF
+            .iter()
+            .position(|off| off.map_or(0, |ms| ms / 1000) == self.screen_off)
+        {
             state.screen_off = at;
         }
         state.follow_system_zone = self.follow_system_time_zone;
         if let Some(at) = TIME_ZONES.iter().position(|zone| zone.tz == self.time_zone) {
             state.time_zone = at;
         }
-        if let Some(zone) = self.system_time_zone.as_deref().and_then(|name| SystemZone::named(name).ok()) {
+        if let Some(zone) = self
+            .system_time_zone
+            .as_deref()
+            .and_then(|name| SystemZone::named(name).ok())
+        {
             state.system_zone = Some(zone);
         }
         state.vibrate = self.vibrate;
@@ -225,7 +254,12 @@ impl Settings {
             state.vibration = self.vibration;
         }
         state.file_transfer = self.file_transfer;
+        state.confirm_operations = self.confirm_operations;
         state.screenshot_ball = self.screenshot_ball;
+        // Loading saved preferences establishes the initial position without
+        // animating a shortcut the user previously turned off.
+        state.capture_ball_seen = self.screenshot_ball;
+        state.capture_ball_transition = None;
         if (0.0..=1.0).contains(&self.screenshot_ball_x) {
             state.screenshot_ball_x = self.screenshot_ball_x;
         }
@@ -233,14 +267,23 @@ impl Settings {
             state.screenshot_ball_y = self.screenshot_ball_y;
         }
         state.remember_wlan = self.remember_wlan;
-        state.wlan_saved = if self.remember_wlan { self.wlan_networks.iter().filter(|network| network.security().is_some()).cloned().collect() } else { Vec::new() };
+        state.auto_wlan = self.auto_wlan;
+        state.wlan_saved = if self.remember_wlan {
+            self.wlan_networks
+                .iter()
+                .filter(|network| network.security().is_some())
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         state.navigation_buttons = self.navigation_buttons;
         state.back_right = self.back_right;
-        state.file_root = match self.file_root.as_str() {
-            FileRoot::USER_PATH => FileRoot::User,
-            FileRoot::SYSTEM_PATH => FileRoot::System,
-            _ => state.file_root,
-        };
+        // A new browser session starts in Android owner's shared storage.
+        // The root filesystem remains an explicit in-session menu choice.
+        state.file_root = FileRoot::User;
+        state.files = crate::app::Folder::new(FileRoot::USER_PATH);
+        state.storage = crate::app::Folder::new("");
         state.file_sort = match self.file_sort.as_str() {
             "size" => FileSort::Size,
             "modified" => FileSort::Modified,
@@ -248,12 +291,21 @@ impl Settings {
             _ => FileSort::Name,
         };
         state.file_sort_descending = self.file_sort_descending;
-        state.file_favorites = self.file_favorites.iter().filter(|path| {
-            let path = std::path::Path::new(path.as_str());
-            path.is_absolute() && !path.components().any(|part| matches!(part, std::path::Component::ParentDir))
-        }).cloned().collect();
+        state.file_favorites = self
+            .file_favorites
+            .iter()
+            .filter(|path| {
+                let path = std::path::Path::new(path.as_str());
+                path.is_absolute()
+                    && !path
+                        .components()
+                        .any(|part| matches!(part, std::path::Component::ParentDir))
+            })
+            .cloned()
+            .collect();
         state.check_signature = self.install.check_signature;
         state.keep_recovery = self.install.keep_recovery;
+        state.skip_device_check = self.install.skip_device_check;
         state.backup = picked(&self.backup.parts, &PARTS);
         match self.backup.to.as_str() {
             STORAGE => state.backup_to = Place::Storage,
@@ -272,7 +324,11 @@ impl Settings {
 
 /// The names of those of `all` that are `ticked`.
 fn names(ticked: &[bool], all: &[&str]) -> Vec<String> {
-    all.iter().zip(ticked).filter(|&(_, &on)| on).map(|(name, _)| name.to_string()).collect()
+    all.iter()
+        .zip(ticked)
+        .filter(|&(_, &on)| on)
+        .map(|(name, _)| name.to_string())
+        .collect()
 }
 
 /// Which of `all` the names `kept` tick.
@@ -319,7 +375,10 @@ impl Keeper {
             Kept::Nothing => Some(None),
             Kept::Unreadable => None,
         };
-        Keeper { holds, standing: None }
+        Keeper {
+            holds,
+            standing: None,
+        }
     }
 
     /// The settings to write at `now`, given those the pages `show`: none
@@ -332,7 +391,9 @@ impl Keeper {
             return None;
         }
         match &self.standing {
-            Some((stood, since)) if *stood == show => since.filter(|&since| now >= since + WAIT_MS).map(|_| show),
+            Some((stood, since)) if *stood == show => {
+                since.filter(|&since| now >= since + WAIT_MS).map(|_| show)
+            }
             _ => {
                 self.standing = Some((show, Some(now)));
                 None
@@ -366,6 +427,16 @@ mod tests {
     use super::*;
     use crate::app::listed;
 
+    #[test]
+    fn first_start_defaults_to_ten_percent_and_enabled_capture_ball() {
+        let defaults = Settings::default();
+        assert!((defaults.brightness - 0.10).abs() < f32::EPSILON);
+        assert!(defaults.screenshot_ball);
+        let old: Settings = serde_json::from_str(r#"{"brightness":0.6,"screenshot_ball":false}"#).unwrap();
+        assert_eq!(old.brightness, 0.6);
+        assert!(!old.screenshot_ball);
+    }
+
     /// Where a zone is in [`TIME_ZONES`], by its name in the tz database.
     fn zone(tz: &str) -> usize {
         listed(tz).expect("a zone listed")
@@ -373,7 +444,10 @@ mod tests {
 
     #[test]
     fn a_backup_kept_for_the_virtual_sd_card_is_read_back_as_that() {
-        let state = State { backup_to: Place::VirtualSd, ..State::default() };
+        let state = State {
+            backup_to: Place::VirtualSd,
+            ..State::default()
+        };
         let text = Settings::of(&state).text();
         let json: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(json["backup"]["to"], "virtual_sd");
@@ -413,37 +487,76 @@ mod tests {
         let mut back = State::default();
         kept.apply(&mut back);
         assert_eq!(Settings::of(&back), Settings::of(&state));
-        assert_eq!((back.lang, back.screen_off, back.time_zone), (Lang::En, 6, zone("America/New_York")));
+        assert_eq!(
+            (back.lang, back.screen_off, back.time_zone),
+            (Lang::En, 6, zone("America/New_York"))
+        );
         assert_eq!((back.navigation_buttons, back.back_right), (true, true));
         assert!(!back.follow_system_zone);
-        assert_eq!(back.system_zone, state.system_zone, "a zone of the system's that the pages do not list");
+        assert_eq!(
+            back.system_zone, state.system_zone,
+            "a zone of the system's that the pages do not list"
+        );
     }
 
     #[test]
     fn each_value_is_kept_as_what_it_means() {
         let system = Some(SystemZone::named("Europe/Rome").unwrap());
-        let state = State { screen_off: 3, time_zone: zone("Asia/Hong_Kong"), system_zone: system, backup: [true, false, false, false, true], ..State::default() };
+        let state = State {
+            screen_off: 3,
+            time_zone: zone("Asia/Hong_Kong"),
+            system_zone: system,
+            backup: [true, false, false, false, true],
+            ..State::default()
+        };
         let text = Settings::of(&state).text();
         let json: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(json["screen_off"], 120, "two minutes, in seconds");
         assert_eq!(json["time_zone"], "Asia/Hong_Kong");
-        assert_eq!(json["follow_system_time_zone"], true, "the system's zone is followed until one is chosen");
-        assert_eq!(json["system_time_zone"], "Europe/Rome", "by the name the system gives it");
-        assert_eq!(json["backup"]["parts"], serde_json::json!(["boot", "modem"]));
-        assert_eq!(json["logs"]["to"], "temporary");
+        assert_eq!(
+            json["follow_system_time_zone"], true,
+            "the system's zone is followed until one is chosen"
+        );
+        assert_eq!(
+            json["system_time_zone"], "Europe/Rome",
+            "by the name the system gives it"
+        );
+        assert_eq!(
+            json["backup"]["parts"],
+            serde_json::json!(["boot", "modem"])
+        );
+        assert_eq!(json["logs"]["to"], "storage");
         assert_eq!(json["spoken"], "zh-Hans");
-        assert!(json.get("language").is_none(), "no language is chosen until one is");
-        let never = Settings::of(&State { screen_off: SCREEN_OFF.len() - 1, ..State::default() });
+        assert!(
+            json.get("language").is_none(),
+            "no language is chosen until one is"
+        );
+        let never = Settings::of(&State {
+            screen_off: SCREEN_OFF.len() - 1,
+            ..State::default()
+        });
         assert_eq!(never.screen_off, 0, "a screen that stays on");
     }
 
     #[test]
     fn what_a_file_leaves_out_is_what_a_recovery_starts_with() {
-        let kept = Settings::read(r#"{ "dark": true, "backup": { "compress": true }, "colour": "blue" }"#).unwrap();
+        let kept =
+            Settings::read(r#"{ "dark": true, "backup": { "compress": true }, "colour": "blue" }"#)
+                .unwrap();
         let mut state = State::default();
         kept.apply(&mut state);
         assert!(state.dark && state.compress);
-        assert_eq!(Settings::of(&state), Settings { dark: true, backup: Backup { compress: true, ..Backup::default() }, ..Settings::default() });
+        assert_eq!(
+            Settings::of(&state),
+            Settings {
+                dark: true,
+                backup: Backup {
+                    compress: true,
+                    ..Backup::default()
+                },
+                ..Settings::default()
+            }
+        );
         assert!(!state.language_chosen);
         assert!(Settings::read("dark = true").is_err(), "not JSON");
     }
@@ -457,45 +570,107 @@ mod tests {
             screen_off: 7,
             time_zone: "Mars/Olympus".into(),
             system_time_zone: Some("Mars/Olympus".into()),
-            backup: Backup { parts: vec!["boot".into(), "photos".into()], to: "cloud".into(), ..Backup::default() },
-            logs: Logs { kinds: vec!["kernel".into()], to: "printer".into() },
+            backup: Backup {
+                parts: vec!["boot".into(), "photos".into()],
+                to: "cloud".into(),
+                ..Backup::default()
+            },
+            logs: Logs {
+                kinds: vec!["kernel".into()],
+                to: "printer".into(),
+            },
             ..Settings::default()
         };
         let mut state = State::default();
         kept.apply(&mut state);
         let start = State::default();
-        assert_eq!((state.brightness, state.vibration), (start.brightness, start.vibration));
-        assert_eq!((state.screen_off, state.time_zone, state.backup_to, state.logs_to), (start.screen_off, start.time_zone, start.backup_to, start.logs_to));
+        assert_eq!(
+            (state.brightness, state.vibration),
+            (start.brightness, start.vibration)
+        );
+        assert_eq!(
+            (
+                state.screen_off,
+                state.time_zone,
+                state.backup_to,
+                state.logs_to
+            ),
+            (
+                start.screen_off,
+                start.time_zone,
+                start.backup_to,
+                start.logs_to
+            )
+        );
         assert!(!state.language_chosen);
-        assert_eq!(state.system_zone, None, "a zone the recovery carries no rules for");
-        assert_eq!(state.backup, [true, false, false, false, false], "a part this version has not is left out");
+        assert_eq!(
+            state.system_zone, None,
+            "a zone the recovery carries no rules for"
+        );
+        assert_eq!(
+            state.backup,
+            [true, false, false, false, false],
+            "a part this version has not is left out"
+        );
         assert_eq!(state.logs, [false, true]);
     }
 
     #[test]
     fn changed_settings_are_written_once_they_have_stood_for_a_moment() {
         let mut keeper = Keeper::new(&Kept::Settings(Box::default()));
-        assert_eq!(keeper.due(Settings::default(), 0), None, "what the file holds is not written again");
-        let dark = Settings { dark: true, ..Settings::default() };
+        assert_eq!(
+            keeper.due(Settings::default(), 0),
+            None,
+            "what the file holds is not written again"
+        );
+        let dark = Settings {
+            dark: true,
+            ..Settings::default()
+        };
         assert_eq!(keeper.due(dark.clone(), 1_000), None);
-        let dim = Settings { brightness: 0.5, ..dark.clone() };
+        let dim = Settings {
+            brightness: 0.5,
+            ..dark.clone()
+        };
         assert_eq!(keeper.due(dim.clone(), 2_500), None, "a change waits again");
         assert_eq!(keeper.due(dim.clone(), 4_000), None);
-        assert_eq!(keeper.due(dim.clone(), 4_500), Some(dim.clone()), "having stood for the wait since the last change");
+        assert_eq!(
+            keeper.due(dim.clone(), 4_500),
+            Some(dim.clone()),
+            "having stood for the wait since the last change"
+        );
         keeper.written(dim.clone());
         assert_eq!(keeper.due(dim.clone(), 9_000), None, "and once");
-        assert_eq!(keeper.due(Settings::default(), 9_000), None, "going back starts another wait");
-        assert_eq!(keeper.due(Settings::default(), 11_000), Some(Settings::default()));
+        assert_eq!(
+            keeper.due(Settings::default(), 9_000),
+            None,
+            "going back starts another wait"
+        );
+        assert_eq!(
+            keeper.due(Settings::default(), 11_000),
+            Some(Settings::default())
+        );
     }
 
     #[test]
     fn settings_that_failed_to_be_written_wait_for_the_next_change() {
         let mut keeper = Keeper::new(&Kept::Nothing);
-        let dark = Settings { dark: true, ..Settings::default() };
+        let dark = Settings {
+            dark: true,
+            ..Settings::default()
+        };
         keeper.due(dark.clone(), 0);
-        assert_eq!(keeper.due(dark.clone(), 2_000), Some(dark.clone()), "an empty file takes what the pages show");
+        assert_eq!(
+            keeper.due(dark.clone(), 2_000),
+            Some(dark.clone()),
+            "an empty file takes what the pages show"
+        );
         keeper.failed();
-        assert_eq!(keeper.due(dark.clone(), 60_000), None, "not tried at every look");
+        assert_eq!(
+            keeper.due(dark.clone(), 60_000),
+            None,
+            "not tried at every look"
+        );
         let light = Settings::default();
         keeper.due(light.clone(), 61_000);
         assert_eq!(keeper.due(light.clone(), 63_000), Some(light));
@@ -504,7 +679,10 @@ mod tests {
     #[test]
     fn a_file_that_could_not_be_read_is_left_alone_until_its_place_is_made_afresh() {
         let mut keeper = Keeper::new(&Kept::Unreadable);
-        let dark = Settings { dark: true, ..Settings::default() };
+        let dark = Settings {
+            dark: true,
+            ..Settings::default()
+        };
         keeper.due(dark.clone(), 0);
         assert_eq!(keeper.due(dark.clone(), 10_000), None);
         keeper.remade();
@@ -513,6 +691,10 @@ mod tests {
         keeper.written(dark.clone());
         keeper.remade();
         keeper.due(dark.clone(), 20_000);
-        assert_eq!(keeper.due(dark.clone(), 22_000), Some(dark), "erasing takes the file with it, so it is written again");
+        assert_eq!(
+            keeper.due(dark.clone(), 22_000),
+            Some(dark),
+            "erasing takes the file with it, so it is written again"
+        );
     }
 }

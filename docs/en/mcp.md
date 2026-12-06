@@ -40,9 +40,17 @@ Add this server to the client's MCP configuration:
 
 If the client cannot find `adb`, set `command` to the absolute path of the local executable. Save the configuration and restart the MCP client. Running `adb shell /system/bin/recovery mcp` by itself is not a one-shot command: it waits for MCP requests on standard input.
 
+Configure USB stdio on the computer using the example above; the obsolete pre-copy control has been removed. An Android preview LAN address and temporary token cannot be reused after rebooting into Recovery.
+
+## Edit and transfer the active configuration
+
+Long-press the active address or key to edit it with the original UI keyboard. Endpoints must use the device IP or loopback, ports 1024–65535 and a 32–128 character visible ASCII key. Saving restarts the actual listener; failures attempt to restore the old service. Explicitly edited ports and keys persist. Default random tokens remain session scoped, and Android and Recovery keep separate credentials.
+
+“Send to computer / Download” saves the active JSON on the phone (`Download/Skyward/` on Android, `Download/` in unlocked Recovery storage) and offers the computer connection-page address. Open `/connect` on the computer, enter the current key and download into the browser's configured download folder, normally Downloads. This requires the computer connection page rather than an automatic push to an arbitrary computer. On Android, if an earlier installation still owns the same filename, the export notification shows the new name. Subsequent exports update that file. Export again after edits; configuration files contain the access key.
+
 ## Available tools
 
-Every tool takes no arguments and reads only state available in recovery:
+All 18 status-query tools take no arguments. Five read build or device information and thirteen return redacted status. The complete page inventory classifies operation risk separately; mount, wipe, install, restore, terminal and reboot are never classified as read-only operations or exposed for remote execution. Recovery snapshots are sampled about every 750 ms and include their source and age. Android preview snapshots are explicitly marked as sandbox state. A checkpoint being available does not mean its operation has passed testing.
 
 | Tool | Returns |
 | --- | --- |
@@ -51,6 +59,19 @@ Every tool takes no arguments and reads only state available in recovery:
 | `get_boot_status` | Current and next slot, boot status for each slot and merge state |
 | `list_partitions` | Partition names visible to recovery |
 | `get_update_status` | Virtual A/B snapshot and system update status |
+| `get_feature_inventory` | All page checkpoints, additional features and availability |
+| `get_ui_status` | Current page, popup, control centre, scroll and display |
+| `get_settings_status` | Language, theme, brightness, vibration, timeout and time zone |
+| `get_navigation_status` | Gesture or virtual navigation and Back position |
+| `get_wlan_status` | Connection stage, remembered count and auto-connect setting |
+| `get_module_status` | Modules, disabled flags and pending removal |
+| `get_file_manager_status` | Folder, picker, sorting, favourites and file work |
+| `get_backup_status` | Selected partitions, compression, verification and progress |
+| `get_decryption_status` | Decryption state without entered credentials |
+| `get_log_status` | Selected logs and export target |
+| `get_capture_status` | Floating button, capture menu and GIF state |
+| `get_mcp_status` | Service state and secret presence without exposing secrets |
+| `get_diagnostic_snapshot` | One redacted snapshot restricted to the safe query domains |
 
 A tool reports an error if its device information cannot be read in the current recovery; other tools remain available.
 
@@ -58,4 +79,4 @@ A tool reports an error if its device information cannot be read in the current 
 
 The interface exposes read-only operations. It does not scan or read partition contents, change the boot slot, submit a system update or start a flashing job. Skyward recovery provides root ADB; while the phone is connected, anyone with access to the computer can already use a root shell on it. Connect it only to a trusted computer.
 
-The MCP protocol handler, read-only tool list and edge-back gestures have desktop automated tests. The MCP handshake and all five tools have not yet been tested on a physical PKR110. See [what is not implemented or verified](../../README.en.md#not-implemented-and-not-yet-verified).
+The MCP protocol handler, read-only tool list and edge-back gestures have desktop automated tests. The Recovery MCP handshake and all 18 query tools have not yet been tested on a physical PKR110. See [what is not implemented or verified](../../README.en.md#not-implemented-and-not-yet-verified).

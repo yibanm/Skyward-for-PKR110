@@ -24,6 +24,7 @@ skyward-info = { path = "../skyward-info" }
 skyward-install = { path = "../skyward-install" }
 skyward-sys = { path = "../skyward-sys" }
 skyward-lp = { path = "../skyward-lp" }
+skyward-ui = { path = "../skyward-ui" }
 
 [dev-dependencies]
 tempfile = "3.27.0"
@@ -31,6 +32,7 @@ zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2
 zstd = { version = "0.14.3", default-features = false }
 
 [target.'cfg(target_os = "android")'.dependencies]
+serde = { workspace = true }
 evdev = "0.13.2"
 hex = { workspace = true }
 skyward-backup = { path = "../skyward-backup" }
@@ -40,7 +42,6 @@ skyward-files = { path = "../skyward-files" }
 zip = { version = "8.6.0", default-features = false }
 libc = { workspace = true }
 procfs = { version = "0.18.0", default-features = false }
-skyward-ui = { path = "../skyward-ui" }
 skyward-mtp = { path = "../skyward-mtp" }
 skyward-omapi = { path = "../skyward-omapi" }
 skyward-programs = { path = "../skyward-programs" }

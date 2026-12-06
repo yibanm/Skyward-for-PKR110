@@ -1,4 +1,18 @@
+> 当前本地交付：**0.5.1-preview.9**。双 ABI APK、PKR110 IMG 与26张散截图/一张长图已生成；静态检查与93项模拟器触摸通过，另有1项长模块清单单测失败，整体验收未通过。Recovery 真机启动尚未验证。
+
+[本版验收](docs/zh-CN/preview.9-验收.md) · [功能新增日志](CHANGELOG.md) · [理论机型](docs/zh-CN/机型与底包.md)
+
+| 本版产物 | 本地入口 |
+| --- | --- |
+| Skyward-0.5.1-preview.9-PKR110.img | [打开](dist-release/Skyward-0.5.1-preview.9-PKR110/Skyward-0.5.1-preview.9-PKR110.img) |
+| Skyward-0.5.1-preview.9-arm64-v8a.apk | [打开](dist-release/Skyward-0.5.1-preview.9-PKR110/Skyward-0.5.1-preview.9-arm64-v8a.apk) |
+| Skyward-0.5.1-preview.9-armeabi-v7a.apk | [打开](dist-release/Skyward-0.5.1-preview.9-PKR110/Skyward-0.5.1-preview.9-armeabi-v7a.apk) |
+
+下方 preview.8 为前一批历史记录。
+
 ![Skyward 恢复模式](assets/hero.jpg)
+
+[preview.8 功能与验收](docs/zh-CN/preview.8-验收.md) · [更新日志](CHANGELOG.md)
 
 # Skyward for PKR110
 
@@ -14,6 +28,32 @@ Skyward 是用 Rust 从头编写的 recovery。本仓库只为 OnePlus Ace 5 Pro
   <img src="assets/time-zone.png" width="30%" alt="时区">
 </p>
 
+## Android 界面预览
+
+[功能更新日志与上游对照](CHANGELOG.md) · [本轮构建与验收](docs/zh-CN/preview.8-验收.md)
+
+`preview-android/` 提供可安装的 `Skyward Recovery 预览` APK（`0.5.1-preview.8`）。通过 JNI 直接运行本项目的 Rust `skyward-ui::App`，复用 Recovery 的 MIUI 风格页面、MiSans 字体、图标、键盘、动效和触摸状态机。支持页面跳转、边缘返回、虚拟按键布局、滑条、输入、滑动确认和模块状态保存。
+
+| 本轮本地产物 | 状态 |
+| --- | --- |
+| [64 位 Android 预览 APK](dist-release/Skyward-0.5.1-preview.8-arm64-v8a.apk) | 已构建，签名、升级证书、ABI 及内嵌原生库校验通过；交互验收进行中 |
+| 32 位 Android 预览 APK | 构建队列中 |
+| PKR110 Recovery IMG | 构建中，真机启动尚未验证 |
+
+本次补齐模块长列表、总数与待生效标记；MCP 可以使用非空单行短密钥或短语；设置 → 安全 → 操作保护提供普通确认开关，删除、清除、重置仍需确认，六位操作密码继续独立验证。完整功能来源见更新日志。
+
+Recovery 专属操作使用应用内示例后端；文件管理只操作应用沙盒。Android 中的 MCP 是真实运行的只读 HTTP 服务，配置可复制到系统剪贴板、分享或导出为文本，也可在电脑连接页复制和下载。无需 root，关闭服务或更新密钥会使旧连接失效。按 `arm64-v8a`、`armeabi-v7a` 分别提供 APK；构建和使用说明见 [预览工程说明](preview-android/README.md)。
+
+清除密码和破坏性操作执行前先弹确认框，已设置操作密码时继续验证。定制联系方式移到关于页头像下方。MCP 配置弹窗提供复制、导出到手机主用户 Download，Android 还支持系统分享。
+
+本轮加入独立操作密码、Wi-Fi 删除确认、备份长按分享与删除、黄色星标和独立收藏页、首次声明“不再提示”，截屏菜单点开即显示。关于本机头像下方新增“赞赏我”按钮，打开提供的赞赏码原图。新增页面沿用原 Recovery 界面；时间、电量与充电状态读取 Android 实际数据。
+
+默认亮度为 10%，默认开启截屏悬浮球，快速拖动无需先长按。新操作密码限定六位数字，可点小眼睛查看，保存成功自动返回。仅在已设密码、验证旧密码时显示“忘记密码”，点击进入设置；“重置所有设置”需再次确认，清除密码及偏好，保留文件、分区、模块与备份。APK 和 Recovery 共用这套流程。
+
+MCP 仅提供 18 项状态查询；页面目录按风险分类，挂载、清除等操作不能远程执行，也不标为只读。长按编辑地址或密钥会实际更改服务，用户手动配置会保存。可将当前配置导出至手机 Download，并通过电脑连接页下载到电脑的下载目录；Android 与 Recovery 的配置各自独立。
+
+本轮验收结果见[预览工程说明](preview-android/README.md#本次产物与验收)。APK 沙盒验证不等同于 ARM 真机或 Recovery 启动验收。
+
 ## 功能
 
 ### 双系统
@@ -28,7 +68,7 @@ Skyward 是用 Rust 从头编写的 recovery。本仓库只为 OnePlus Ace 5 Pro
 
 ![用锁屏图案或密码解密 data 分区](slides/zh-CN/out/03-decrypt.png)
 
-恢复模式一启动就停在解密页，解开后直接回到上一页。密码输入页上可以勾选「记住密码」，密码会保存在 `/metadata/skyward/unlock`（仅 root 可读，和设置同一个位置），下次开机自动解密；哪次不对就自动删掉，回到输入页。
+恢复模式启动时在后台尝试解密，只有需要手动输入时才显示解密页，解开后回到上一页。密码输入页上可以勾选「记住密码」，密码会保存在 `/metadata/skyward/unlock`（仅 root 可读，和设置同一个位置），下次开机自动解密；哪次不对就自动删掉，回到输入页。设置的安全分组可删除已保存的锁屏密码。
 
 ### 安装
 
@@ -50,7 +90,7 @@ Skyward 是用 Rust 从头编写的 recovery。本仓库只为 OnePlus Ace 5 Pro
 
 ![在 Skyward 中管理手机里的文件](slides/zh-CN/out/07-files.png)
 
-默认打开 `/storage/emulated/0/`。点右上角的选项按钮，可切换到 `/`、收藏当前文件夹，或按名称、大小、修改时间、文件类型排序，每种排序支持升序和降序，文件夹始终在前。收藏夹使用分隔线区分目录，设置随 Recovery 保存。
+默认打开 `/storage/emulated/0/`。点右上角的选项按钮，可切换到 `/`、收藏当前文件夹，或按名称、大小、修改时间、文件类型排序，每种排序支持升序和降序，文件夹始终在前。菜单中的黄色星标用于收藏当前目录，独立收藏页按名称与路径显示已保存目录，设置随 Recovery 保存。
 
 ### 终端
 
@@ -66,7 +106,7 @@ Skyward 是用 Rust 从头编写的 recovery。本仓库只为 OnePlus Ace 5 Pro
 
 ![用数据线连接电脑，传文件和刷写分区](slides/zh-CN/out/09-computer.png)
 
-Recovery 提供局域网 Streamable HTTP 和 USB ADB stdio 两种 MCP 连接方式。手机与电脑接入同一 Wi-Fi 后，进入 **设置 → 调试 → MCP** 开启服务，页面显示实际地址和本次访问密钥。电脑连接页提供地址、密钥各自的复制按钮和连接测试。可查询版本、机型、槽位、分区名称和系统更新状态。完整配置见 [MCP 诊断说明](docs/zh-CN/mcp.md)。
+Recovery 提供局域网 Streamable HTTP 和 USB ADB stdio 两种 MCP 连接方式。手机与电脑接入同一 Wi-Fi 后，进入 **设置 → 调试 → MCP** 开启服务，页面显示实际地址和本次访问密钥。手机端“复制客户端配置”复制完整 `mcpServers.skyward` JSON 到 Recovery 剪贴板；电脑连接页的“复制配置”将当前地址和输入的密钥一并复制到系统剪贴板，并保留地址、密钥的独立复制和连接测试。可查询版本、机型、槽位、分区名称和系统更新状态。完整配置见 [MCP 诊断说明](docs/zh-CN/mcp.md)。
 
 ### 清除数据
 
@@ -110,6 +150,8 @@ Recovery 提供局域网 Streamable HTTP 和 USB ADB stdio 两种 MCP 连接方�
 | OnePlus Ace 5 Pro | PKR110_16.0.5.701(CN01)（ColorOS 16 / Android 16） | 镜像已构建，尚未在真机验证 |
 
 ### 理论兼容参考机型及系统版本
+
+[完整 23 款机型与底包版本](docs/zh-CN/机型与底包.md)（本批目标 1 款、上游已适配 3 款、仍在适配 19 款）。
 
 以下是最上游 Skyward 项目列出的已适配机型，作为理论兼容参考；本仓库不为这些机型构建镜像，这些参考也不能证明 PKR110 已经验证可用。
 

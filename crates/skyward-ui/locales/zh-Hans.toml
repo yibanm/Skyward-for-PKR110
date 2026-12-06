@@ -503,7 +503,7 @@ cant_go_back = "合并后无法回到更新前的系统。"
 [relabel]
 rules_unread = "未能读取系统的 SELinux 规则：{why}"
 what = "按已安装系统的规则，重新设置 data 分区中文件的 SELinux 上下文，应用数据保持不变。"
-data_erased = "data 分区已清除。"
+data_erased = "暂无法修复：data 分区当前不可用。修复上下文不会清除数据，请先在「解密」中打开 data 分区。"
 open_first = "暂无法修复，需先在「解密」中打开 data 分区。"
 checked = "已检查 {checked} 项，共 {total} 项"
 nothing_needed = "全部文件的 SELinux 上下文都正确，无需修复。"
@@ -704,6 +704,8 @@ verify_signatures = "验证刷机包签名"
 verify_signatures_note = "开启后，仅安装带有本机官方签名的刷机包。"
 flash_skyward_again = "自动重新刷入 Skyward"
 flash_skyward_again_note = "开启后，安装系统更新或刷机包时被覆盖的 recovery 分区将重新刷入 Skyward。"
+skip_device_check = "跳过机型校验"
+skip_device_check_note = "开启后不再核对安装包与备份是否属于本机，写入其他机型的内容可能导致手机无法开机。"
 
 [install.title]
 from_computer = "通过电脑安装"
@@ -1425,3 +1427,6 @@ installed = "模块已安装"
 failed = "模块未能安装"
 [root_modules.count]
 other = "{n} 个模块"
+
+[shade]
+title = "控制中心"

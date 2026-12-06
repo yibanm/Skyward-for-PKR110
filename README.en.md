@@ -14,6 +14,22 @@ Skyward is a recovery written in Rust, from scratch. This repository builds an i
   <img src="assets/time-zone.png" width="30%" alt="Time zone">
 </p>
 
+## Android interface preview
+
+`preview-android/` builds an installable `0.5.1-preview.9` APK using the existing lock icon. JNI runs this project's Rust `skyward-ui::App`, sharing the Recovery's MIUI-style pages, MiSans fonts, icons, keyboard and touch handling. Navigation, edge-back gestures, virtual button order, sliders, inputs, swipe confirmation and module state are interactive.
+
+Recovery operations use fixture state and the file manager is confined to an app sandbox. Android runs a real read-only MCP HTTP service with system clipboard, sharing, text configuration export, and a computer connection page with copy and download controls. Root is not required. Separate `arm64-v8a` and `armeabi-v7a` APKs are built. See the [preview project instructions](preview-android/README.md).
+
+Clearing passwords and destructive actions require confirmation, followed by password verification when configured. Device customization contact details appear below the About avatar. The MCP menu can copy the configuration or export it to the primary user's Download folder. Android reports the actual filename if an earlier installation already used `skyward-mcp.txt`. The APK also offers Android system sharing. File, sort and capture menus open immediately. Open Settings → Logs or tap Export logs in an error dialog to save a diagnostic report to the phone's Download folder.
+
+This preview adds an independent operation password, Wi-Fi deletion confirmation, backup long-press sharing and deletion, yellow favourite markers, a dedicated favourites page, a “Do not show again” notice option, and floating capture animations. “Support my work” below the About-page avatar opens the supplied appreciation code. New pages reuse the Recovery UI. Time, battery and charging state come from Android.
+
+Brightness defaults to 10%, and the floating capture ball starts enabled and supports fast dragging without a long press. New operation passwords require six digits, offer an eye control, and return after a successful save. “Forgot password?” appears only when an existing password is being verified and opens Settings. The confirmed “Reset all settings” action clears credentials and preferences while preserving files, partitions, modules and backups. Android and Recovery share this flow.
+
+MCP exposes 18 status queries. The page inventory classifies risk separately; destructive operations are never classified as read-only or offered for remote execution. Long-press editing changes the actual endpoint and key, and explicit edits persist. Export the active configuration to the phone's Download folder or download it on the computer connection page. Android and Recovery keep separate configurations.
+
+See the [preview verification record](preview-android/README.md#本次产物与验收). Sandbox testing does not verify ARM hardware execution or Recovery boot.
+
 ## Features
 
 ### Dual boot
@@ -29,7 +45,7 @@ How a second system is packaged and started is in
 
 ![Decrypt data with the screen lock](slides/en/out/03-decrypt.png)
 
-The recovery comes up on the decrypt page and goes back to the page it was opened from once it has. The page offers to remember the password, which is kept in `/metadata/skyward/unlock` beside the settings, readable by root alone: the next start opens the partition with it, and one that does not work is deleted and typed again.
+The recovery first tries to open the data partition in the background, and shows the decrypt page when manual input is needed. The page can remember the screen lock in `/metadata/skyward/unlock`, readable by root alone. The next start tries it automatically; a saved lock that no longer works is deleted before asking for input. A Security section in Settings removes the saved lock.
 
 ### Installing
 
@@ -76,7 +92,7 @@ Installing follows ksud's own steps: the zip is unpacked (`META-INF` left out, a
 
 ![Move files and flash partitions over USB](slides/en/out/09-computer.png)
 
-The recovery offers read-only MCP diagnostics over LAN Streamable HTTP and USB ADB stdio. Open **Settings > Debugging > MCP** after joining Wi-Fi to enable the LAN service and see its address and temporary access key. The computer connection page has separate copy buttons, client configuration and a connection test. See the [MCP guide](docs/en/mcp.md).
+The recovery offers read-only MCP diagnostics over LAN Streamable HTTP and USB ADB stdio. Open **Settings > Debugging > MCP** after joining Wi-Fi to enable the LAN service and see its address and temporary access key. The phone's Copy client configuration button puts a complete `mcpServers.skyward` JSON object on the Recovery clipboard. The computer connection page copies the complete configuration to the system clipboard using the current address and entered key; separate address/key buttons and a connection test remain available. See the [MCP guide](docs/en/mcp.md).
 
 ### Wiping data
 
@@ -203,7 +219,7 @@ These are upstream-supported devices and versions. They are references only; thi
 
 **Not implemented:** No PKR110-specific feature gap has been confirmed so far; any confirmed gap will be listed in its release notes.
 
-**Not yet verified:** Boot, display, touch, vibration, the MCP connection and its five read-only tools, virtual-button touch handling, decryption, networking, flashing, backup and restore, slot switching and dual boot on this device.
+**Not yet verified:** Boot, display, touch, vibration, the MCP connection and its status-query tools, virtual-button touch handling, decryption, networking, flashing, backup and restore, slot switching and dual boot on this device.
 
 See the [MCP guide](docs/en/mcp.md) for the computer connection and tools.
 

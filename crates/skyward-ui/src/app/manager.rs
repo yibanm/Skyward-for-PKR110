@@ -2,6 +2,7 @@
 //! chosen from, and work on files as its page follows it.
 
 use super::*;
+use std::path::Path;
 
 /// Where the USB drive plugged in is shown.
 pub const USB_DRIVE: &str = "/mnt/usb";
@@ -78,17 +79,26 @@ impl FileRoot {
 
 pub(crate) fn sort_entries(entries: &mut [FileRow], by: FileSort, descending: bool) {
     entries.sort_by(|a, b| {
-        let a_folder = matches!(a.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. });
-        let b_folder = matches!(b.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. });
-        b_folder.cmp(&a_folder).then_with(|| {
-            let order = match by {
-                FileSort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-                FileSort::Size => a.size.cmp(&b.size),
-                FileSort::Modified => a.modified.cmp(&b.modified),
-                FileSort::Type => file_type_order(&a.name).cmp(&file_type_order(&b.name)),
-            };
-            if descending { order.reverse() } else { order }
-        }).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        let a_folder = matches!(
+            a.kind,
+            FileKind::Folder { .. } | FileKind::Link { folder: true, .. }
+        );
+        let b_folder = matches!(
+            b.kind,
+            FileKind::Folder { .. } | FileKind::Link { folder: true, .. }
+        );
+        b_folder
+            .cmp(&a_folder)
+            .then_with(|| {
+                let order = match by {
+                    FileSort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                    FileSort::Size => a.size.cmp(&b.size),
+                    FileSort::Modified => a.modified.cmp(&b.modified),
+                    FileSort::Type => file_type_order(&a.name).cmp(&file_type_order(&b.name)),
+                };
+                if descending { order.reverse() } else { order }
+            })
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
 }
 
@@ -178,10 +188,15 @@ pub struct FileRow {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileKind {
     /// A folder, and how many entries it holds when it can be read.
-    Folder { items: Option<usize> },
+    Folder {
+        items: Option<usize>,
+    },
     File,
     /// A symbolic link: where it points, and whether that is a folder.
-    Link { target: String, folder: bool },
+    Link {
+        target: String,
+        folder: bool,
+    },
     /// A device, socket or pipe.
     Special,
 }
@@ -202,33 +217,50 @@ pub struct Folder {
 impl Folder {
     /// The folder at `path`, not read yet.
     pub fn new(path: &str) -> Folder {
-        Folder { path: path.into(), entries: Ok(Vec::new()), listed: 0, left: Vec::new() }
+        Folder {
+            path: path.into(),
+            entries: Ok(Vec::new()),
+            listed: 0,
+            left: Vec::new(),
+        }
     }
 
     /// The entry at this place in the list.
-    pub(super) fn entry(&self, i: usize) -> &FileRow {
-        &self.entries.as_ref().expect("an entry touched is one the list shows")[i]
+    pub(super) fn entry(&self, i: usize) -> Option<&FileRow> {
+        self.entries.as_ref().ok()?.get(i)
     }
 
     /// Where the entry of this name in the folder is.
     pub(super) fn inside(&self, name: &str) -> String {
-        std::path::Path::new(&self.path).join(name).to_string_lossy().into_owned()
+        std::path::Path::new(&self.path)
+            .join(name)
+            .to_string_lossy()
+            .into_owned()
     }
 
     /// The folder this one is in; none for the root.
     pub(super) fn up(&self) -> Option<String> {
-        std::path::Path::new(&self.path).parent().map(|p| p.to_string_lossy().into_owned())
+        std::path::Path::new(&self.path)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
     }
 
     /// The folder this many levels below the root, by its place in the
     /// path shown over the list; none for this folder itself.
     pub(super) fn ancestor(&self, depth: usize) -> Option<String> {
         let path = std::path::Path::new(&self.path);
-        let names: Vec<_> = path.components().filter(|c| matches!(c, std::path::Component::Normal(_))).collect();
+        let names: Vec<_> = path
+            .components()
+            .filter(|c| matches!(c, std::path::Component::Normal(_)))
+            .collect();
         if depth >= names.len() {
             return None;
         }
-        let mut up = if path.has_root() { std::path::PathBuf::from("/") } else { std::path::PathBuf::new() };
+        let mut up = if path.has_root() {
+            std::path::PathBuf::from("/")
+        } else {
+            std::path::PathBuf::new()
+        };
         up.extend(&names[..depth]);
         Some(up.to_string_lossy().into_owned())
     }
@@ -266,22 +298,38 @@ fn installable(e: &FileRow) -> bool {
 /// Whether the installer takes a file by its name: an update package, a
 /// zip that installs itself, or a partition image.
 pub(crate) fn installs(e: &FileRow) -> bool {
-    let named = std::path::Path::new(&e.name).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("img"));
-    named && matches!(e.kind, FileKind::File | FileKind::Link { folder: false, .. })
+    let named = std::path::Path::new(&e.name)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip") || ext.eq_ignore_ascii_case("img"));
+    named
+        && matches!(
+            e.kind,
+            FileKind::File | FileKind::Link { folder: false, .. }
+        )
 }
 
 /// The last part of `path`, as the installing page names the file there.
 pub(super) fn file_name(path: &str) -> Option<String> {
-    std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned())
+    std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
 }
 
 impl App {
     pub(super) fn resort_files(&mut self) {
-        if let Ok(entries) = &mut self.state.files.entries {
-            sort_entries(entries, self.state.file_sort, self.state.file_sort_descending);
+        let (sort, descending) = (self.state.file_sort, self.state.file_sort_descending);
+        for folder in [
+            &mut self.state.files,
+            &mut self.state.storage,
+            &mut self.state.drive,
+            &mut self.state.card,
+        ] {
+            if let Ok(entries) = &mut folder.entries {
+                sort_entries(entries, sort, descending);
+            }
         }
         for page in &mut self.stack {
-            if page.0 == Screen::Files {
+            if matches!(page.0, Screen::Files | Screen::Choose(_)) {
                 page.1 = 0.0;
                 page.2 = Focus::Unset;
             }
@@ -290,7 +338,28 @@ impl App {
     }
 
     pub(super) fn open_file_location(&mut self, path: String, now: u64) -> Vec<Effect> {
-        while matches!(self.screen(), Screen::FileRoot | Screen::FileTools | Screen::FileSort) && self.stack.len() > 1 {
+        self.state.file_menu = None;
+        while matches!(self.screen(), Screen::FileFavorites | Screen::FileRoot | Screen::FileTools | Screen::FileSort) && self.stack.len() > 1 {
+            self.back(now);
+        }
+        if let Screen::Choose(place) = self.screen() {
+            let base = match place {
+                Place::Storage => FileRoot::USER_PATH,
+                Place::UsbDrive => USB_DRIVE,
+                Place::VirtualSd => VIRTUAL_SD,
+            };
+            let Ok(relative) = Path::new(&path).strip_prefix(base) else {
+                self.say(self.state.lang.among("该目录不在当前存储中，请从文件管理打开", "該目錄不在目前儲存中，請從檔案管理開啟", "This folder is outside the current storage. Open it in File manager."), now);
+                return Vec::new();
+            };
+            let path = relative.to_string_lossy().into_owned();
+            return vec![Effect::ReadPlace(place, path)];
+        }
+        while matches!(
+            self.screen(),
+            Screen::FileRoot | Screen::FileTools | Screen::FileSort
+        ) && self.stack.len() > 1
+        {
             self.back(now);
         }
         self.state.files = Folder::new(&path);
@@ -301,7 +370,7 @@ impl App {
     /// Open what can be done with entry `i` of the folder shown, held long
     /// enough to, with a tap of the motor.
     pub(super) fn held_entry(&mut self, i: usize) -> Vec<Effect> {
-        let entry = self.state.files.entry(i).clone();
+        let Some(entry) = self.state.files.entry(i).cloned() else { return Vec::new(); };
         self.state.file = Some(entry);
         self.state.asking_delete = false;
         self.open(Screen::FileInfo);
@@ -325,7 +394,12 @@ impl App {
         if matches!(task, FileTask::Copy { .. } | FileTask::Move { .. }) {
             self.state.clip = None;
         }
-        self.state.job = Some(FileJob { task, progress: None, outcome: None, stopping: false });
+        self.state.job = Some(FileJob {
+            task,
+            progress: None,
+            outcome: None,
+            stopping: false,
+        });
         // The work's page takes the place of the entry's page, sliding in
         // over it.
         if self.screen() == Screen::FileInfo {
@@ -339,7 +413,11 @@ impl App {
 
     /// How far work on files has come, in bytes and in entries.
     pub fn file_progress(&mut self, bytes: (u64, u64), entries: (u64, u64)) {
-        let job = self.state.job.as_mut().expect("only work under way moves on");
+        let job = self
+            .state
+            .job
+            .as_mut()
+            .expect("only work under way moves on");
         job.progress = Some((bytes, entries));
         if self.screen() == Screen::FileJob {
             self.refresh();
@@ -385,7 +463,13 @@ impl App {
     /// The runtime listed a folder of `place` at `listed`, its path from
     /// the place's top, or could not: it becomes the folder shown to choose
     /// a file to install in, with what it holds that may be installed.
-    pub fn set_place(&mut self, place: Place, folder: String, files: Result<Vec<FileRow>, String>, listed: i64) {
+    pub fn set_place(
+        &mut self,
+        place: Place,
+        folder: String,
+        files: Result<Vec<FileRow>, String>,
+        listed: i64,
+    ) {
         let files = files.map(|entries| entries.into_iter().filter(installable).collect());
         self.show_folder(Screen::Choose(place), folder, files, listed);
     }
@@ -402,7 +486,12 @@ impl App {
         self.state.usb_drive = drive;
         self.state.drive = Folder::new("");
         self.refresh();
-        let gone = !self.state.place_open(Place::UsbDrive) && self.state.restore.as_ref().is_some_and(|(e, _)| e.place == Place::UsbDrive);
+        let gone = !self.state.place_open(Place::UsbDrive)
+            && self
+                .state
+                .restore
+                .as_ref()
+                .is_some_and(|(e, _)| e.place == Place::UsbDrive);
         match self.screen() {
             Screen::RestoreBackup if gone => {
                 self.state.restore = None;
@@ -432,24 +521,44 @@ impl App {
     /// `folder` becomes the one the list on page `screen` shows. A folder
     /// gone back up to shows where it was left, as the stock file manager
     /// does; any other starts from its top.
-    fn show_folder(&mut self, screen: Screen, folder: String, files: Result<Vec<FileRow>, String>, listed: i64) {
+    fn show_folder(
+        &mut self,
+        screen: Screen,
+        folder: String,
+        files: Result<Vec<FileRow>, String>,
+        listed: i64,
+    ) {
         let mut files = files;
-        if screen == Screen::Files
-            && (self.state.file_sort != FileSort::Name || self.state.file_sort_descending)
+        if (self.state.file_sort != FileSort::Name || self.state.file_sort_descending)
             && let Ok(entries) = &mut files
         {
-            sort_entries(entries, self.state.file_sort, self.state.file_sort_descending);
+            sort_entries(
+                entries,
+                self.state.file_sort,
+                self.state.file_sort_descending,
+            );
         }
         let left = &self.state.folder(screen).path;
         if folder != *left && self.screen() == screen {
             // Climbing out of a folder, the keys come back to it; any other
             // folder starts them at its top.
-            let came_from = std::path::Path::new(left).strip_prefix(&folder).ok().and_then(|rest| rest.components().next());
+            let came_from = std::path::Path::new(left)
+                .strip_prefix(&folder)
+                .ok()
+                .and_then(|rest| rest.components().next());
             let name = came_from.map(|c| c.as_os_str().to_string_lossy().into_owned());
             let k = name.and_then(|name| files.as_ref().ok()?.iter().position(|e| e.name == name));
-            let row = if screen == Screen::Files { Action::OpenEntry } else { Action::ChooseEntry };
+            let row = if screen == Screen::Files {
+                Action::OpenEntry
+            } else {
+                Action::ChooseEntry
+            };
             self.top_mut().2 = match k {
-                Some(k) => Focus::On(Spot { stop: Stop::Hit(row(k)), group: Group::Page, rect: Rect::new(0.0, 0.0, 0.0, 0.0) }),
+                Some(k) => Focus::On(Spot {
+                    stop: Stop::Hit(row(k)),
+                    group: Group::Page,
+                    rect: Rect::new(0.0, 0.0, 0.0, 0.0),
+                }),
                 None => Focus::Unset,
             };
             self.top_mut().1 = self.state.folder_mut(screen).scroll_for(&folder);
@@ -486,9 +595,21 @@ mod tests {
     fn sorting_keeps_folders_first_and_changes_file_order_for_each_option() {
         let source = vec![
             entry("folder", folder(1)),
-            FileRow { size: 30, modified: 100, ..entry("a.txt", FileKind::File) },
-            FileRow { size: 10, modified: 300, ..entry("b.zip", FileKind::File) },
-            FileRow { size: 20, modified: 200, ..entry("c.png", FileKind::File) },
+            FileRow {
+                size: 30,
+                modified: 100,
+                ..entry("a.txt", FileKind::File)
+            },
+            FileRow {
+                size: 10,
+                modified: 300,
+                ..entry("b.zip", FileKind::File)
+            },
+            FileRow {
+                size: 20,
+                modified: 200,
+                ..entry("c.png", FileKind::File)
+            },
         ];
         for (sort, expected) in [
             (FileSort::Name, ["a.txt", "b.zip", "c.png"]),
@@ -501,46 +622,102 @@ mod tests {
                 sort_entries(&mut rows, sort, descending);
                 assert_eq!(rows[0].name, "folder");
                 let mut expected = expected;
-                if descending { expected.reverse(); }
-                assert_eq!(rows[1..].iter().map(|row| row.name.as_str()).collect::<Vec<_>>(), expected);
+                if descending {
+                    expected.reverse();
+                }
+                assert_eq!(
+                    rows[1..]
+                        .iter()
+                        .map(|row| row.name.as_str())
+                        .collect::<Vec<_>>(),
+                    expected
+                );
             }
         }
     }
 
     #[test]
-    fn locations_and_favourites_survive_settings_and_open_the_selected_folder() {
+    fn fresh_sessions_start_in_owner_storage_and_favourites_keep_their_paths() {
         let mut app = App::new(Screen::Files, W, H, PPD);
-        assert_eq!(app.arrive(), vec![Effect::ReadDir(FileRoot::USER_PATH.into())]);
+        assert_eq!(
+            app.arrive(),
+            vec![Effect::ReadDir(FileRoot::USER_PATH.into())]
+        );
         app.state.files = Folder::new("/storage/emulated/0/Download");
         app.act(Action::ToggleFavorite, 0);
         app.act(Action::Open(Screen::FileTools), 0);
         app.act(Action::Open(Screen::FileRoot), 0);
-        assert_eq!(app.act(Action::SetFileRoot(FileRoot::System), 0), vec![Effect::ReadDir("/".into())]);
+        assert_eq!(
+            app.act(Action::SetFileRoot(FileRoot::System), 0),
+            vec![Effect::ReadDir("/".into())]
+        );
         let kept = Settings::read(&app.settings().text()).unwrap();
         let mut next = App::new(Screen::Files, W, H, PPD);
         next.take_settings(Some(&kept), None);
-        assert_eq!(next.arrive(), vec![Effect::ReadDir("/".into())]);
-        assert_eq!(next.act(Action::OpenFavorite(0), 0), vec![Effect::ReadDir("/storage/emulated/0/Download".into())]);
+        assert_eq!(next.arrive(), vec![Effect::ReadDir(FileRoot::USER_PATH.into())]);
+        assert_eq!(
+            next.act(Action::OpenFavorite(0), 0),
+            vec![Effect::ReadDir("/storage/emulated/0/Download".into())]
+        );
     }
 
     #[test]
     fn the_file_manager_walks_folders_and_back_up_to_the_root() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Advanced, W, H, PPD);
-        assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::Files)), vec![Effect::ReadDir(FileRoot::USER_PATH.into())]);
-        let link = FileKind::Link { target: "/storage/self/primary".into(), folder: true };
-        app.set_files("/".into(), Ok(vec![entry("sdcard", link), entry("vendor", folder(12)), entry("init.rc", FileKind::File)]), LISTED);
-        assert_eq!(tap(&mut app, &f, &i, Action::OpenEntry(1)), vec![Effect::ReadDir("/vendor".into())]);
-        assert_eq!(tap(&mut app, &f, &i, Action::OpenEntry(0)), vec![Effect::ReadDir("/sdcard".into())], "a link to a folder opens like one");
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::Open(Screen::Files)),
+            vec![Effect::ReadDir(FileRoot::USER_PATH.into())]
+        );
+        let link = FileKind::Link {
+            target: "/storage/self/primary".into(),
+            folder: true,
+        };
+        app.set_files(
+            "/".into(),
+            Ok(vec![
+                entry("sdcard", link),
+                entry("vendor", folder(12)),
+                entry("init.rc", FileKind::File),
+            ]),
+            LISTED,
+        );
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::OpenEntry(1)),
+            vec![Effect::ReadDir("/vendor".into())]
+        );
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::OpenEntry(0)),
+            vec![Effect::ReadDir("/sdcard".into())],
+            "a link to a folder opens like one"
+        );
         app.set_files("/vendor".into(), Ok(vec![entry("etc", folder(3))]), LISTED);
-        assert_eq!(app.key(Key::Back, 0), vec![Effect::ReadDir("/".into())], "back climbs a folder");
+        assert_eq!(
+            app.key(Key::Back, 0),
+            vec![Effect::ReadDir("/".into())],
+            "back climbs a folder"
+        );
         assert_eq!(app.screen(), Screen::Files);
-        app.set_files("/".into(), Ok(vec![entry("vmlinux", FileKind::File), entry("init.rc", FileKind::File)]), LISTED);
-        assert_eq!(tap(&mut app, &f, &i, Action::OpenEntry(1)), vec![Effect::OpenText("/init.rc".into())], "a text file opens to edit");
+        app.set_files(
+            "/".into(),
+            Ok(vec![
+                entry("vmlinux", FileKind::File),
+                entry("init.rc", FileKind::File),
+            ]),
+            LISTED,
+        );
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::OpenEntry(1)),
+            vec![Effect::OpenText("/init.rc".into())],
+            "a text file opens to edit"
+        );
         assert_eq!(app.screen(), Screen::Files);
         tap(&mut app, &f, &i, Action::OpenEntry(0));
         assert_eq!(app.screen(), Screen::FileInfo);
-        assert_eq!(app.state.file.as_ref().map(|e| e.name.as_str()), Some("vmlinux"));
+        assert_eq!(
+            app.state.file.as_ref().map(|e| e.name.as_str()),
+            Some("vmlinux")
+        );
         app.key(Key::Back, 0);
         assert_eq!(app.state.file, None);
         assert!(app.key(Key::Back, 0).is_empty(), "at the root, back leaves");
@@ -553,11 +730,21 @@ mod tests {
         let mut app = opened(Screen::Install, &f, &i);
         // Closed, the storage leads to the page that opens the partition,
         // which gives the install page back on its own once it has.
-        assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::Decrypt)), vec![Effect::OpenData]);
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::Open(Screen::Decrypt)),
+            vec![Effect::OpenData]
+        );
         app.data_waiting(None);
-        assert_eq!(app.screen(), Screen::Install, "opened, the page goes back to the one under it");
+        assert_eq!(
+            app.screen(),
+            Screen::Install,
+            "opened, the page goes back to the one under it"
+        );
         let storage = Screen::Choose(Place::Storage);
-        assert_eq!(tap(&mut app, &f, &i, Action::Open(storage)), vec![Effect::ReadPlace(Place::Storage, String::new())]);
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::Open(storage)),
+            vec![Effect::ReadPlace(Place::Storage, String::new())]
+        );
         let listed = vec![
             entry(".thumbnails", folder(9)),
             entry("Download", folder(3)),
@@ -568,19 +755,67 @@ mod tests {
             entry("fifo", FileKind::Special),
         ];
         app.set_place(Place::Storage, String::new(), Ok(listed), LISTED);
-        let shown: Vec<&str> = app.state.storage.entries.as_ref().expect("listed").iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(shown, ["Download", "OTA.ZIP", "boot.img"], "folders and what can be installed, hidden ones left out");
-        assert_eq!(tap(&mut app, &f, &i, Action::ChooseEntry(0)), vec![Effect::ReadPlace(Place::Storage, "Download".into())]);
-        app.set_place(Place::Storage, "Download".into(), Ok(vec![entry("ota.zip", FileKind::File)]), LISTED);
-        assert_eq!(tap(&mut app, &f, &i, Action::ChooseEntry(0)), vec![Effect::InstallFile(Place::Storage, "Download/ota.zip".into())]);
-        assert_eq!((app.screen(), app.state.source), (Screen::Installing, Source::File(Place::Storage)));
-        assert_eq!(app.state.install, Install::Checking { size: 4096, stage: None }, "the file is read at once");
+        let shown: Vec<&str> = app
+            .state
+            .storage
+            .entries
+            .as_ref()
+            .expect("listed")
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(
+            shown,
+            ["Download", "OTA.ZIP", "boot.img"],
+            "folders and what can be installed, hidden ones left out"
+        );
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::ChooseEntry(0)),
+            vec![Effect::ReadPlace(Place::Storage, "Download".into())]
+        );
+        app.set_place(
+            Place::Storage,
+            "Download".into(),
+            Ok(vec![entry("ota.zip", FileKind::File)]),
+            LISTED,
+        );
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::ChooseEntry(0)),
+            vec![Effect::InstallFile(
+                Place::Storage,
+                "Download/ota.zip".into()
+            )]
+        );
+        assert_eq!(
+            (app.screen(), app.state.source),
+            (Screen::Installing, Source::File(Place::Storage))
+        );
+        assert_eq!(
+            app.state.install,
+            Install::Checking {
+                size: 4096,
+                stage: None
+            },
+            "the file is read at once"
+        );
         app.key(Key::Back, 0);
-        assert_eq!(app.screen(), Screen::Installing, "a file being read keeps the page");
+        assert_eq!(
+            app.screen(),
+            Screen::Installing,
+            "a file being read keeps the page"
+        );
         app.install(Event::Finished(Outcome::Refused(Refusal::Unknown)), 0);
         tap_at(&mut app, &f, &i, Action::Back, 1000);
-        assert_eq!((app.screen(), &app.state.install), (storage, &Install::Idle), "back to choose another");
-        assert_eq!(app.key(Key::Back, 1000), vec![Effect::ReadPlace(Place::Storage, String::new())], "back climbs to the top");
+        assert_eq!(
+            (app.screen(), &app.state.install),
+            (storage, &Install::Idle),
+            "back to choose another"
+        );
+        assert_eq!(
+            app.key(Key::Back, 1000),
+            vec![Effect::ReadPlace(Place::Storage, String::new())],
+            "back climbs to the top"
+        );
         app.set_place(Place::Storage, String::new(), Ok(Vec::new()), LISTED);
         assert!(app.key(Key::Back, 1000).is_empty());
         assert_eq!(app.screen(), Screen::Install, "from the top, back leaves");
@@ -591,26 +826,68 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Install, &f, &i);
         let page = Screen::Choose(Place::UsbDrive);
-        assert!(tap(&mut app, &f, &i, Action::Open(page)).is_empty(), "with no drive, nothing to read");
+        assert!(
+            tap(&mut app, &f, &i, Action::Open(page)).is_empty(),
+            "with no drive, nothing to read"
+        );
         assert_eq!(app.screen(), page);
         assert!(app.frame(&f, &i).rows.is_none(), "the page waits for one");
-        assert_eq!(app.set_usb_drive(Some(UsbDrive::Shown)), vec![Effect::ReadPlace(Place::UsbDrive, String::new())], "read once shown");
-        app.set_place(Place::UsbDrive, String::new(), Ok(vec![entry("ROMs", folder(2))]), LISTED);
-        assert_eq!(tap(&mut app, &f, &i, Action::ChooseEntry(0)), vec![Effect::ReadPlace(Place::UsbDrive, "ROMs".into())]);
-        app.set_place(Place::UsbDrive, "ROMs".into(), Ok(vec![entry("boot.img", FileKind::File)]), LISTED);
-        assert_eq!(tap(&mut app, &f, &i, Action::ChooseEntry(0)), vec![Effect::InstallFile(Place::UsbDrive, "ROMs/boot.img".into())]);
+        assert_eq!(
+            app.set_usb_drive(Some(UsbDrive::Shown)),
+            vec![Effect::ReadPlace(Place::UsbDrive, String::new())],
+            "read once shown"
+        );
+        app.set_place(
+            Place::UsbDrive,
+            String::new(),
+            Ok(vec![entry("ROMs", folder(2))]),
+            LISTED,
+        );
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::ChooseEntry(0)),
+            vec![Effect::ReadPlace(Place::UsbDrive, "ROMs".into())]
+        );
+        app.set_place(
+            Place::UsbDrive,
+            "ROMs".into(),
+            Ok(vec![entry("boot.img", FileKind::File)]),
+            LISTED,
+        );
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::ChooseEntry(0)),
+            vec![Effect::InstallFile(Place::UsbDrive, "ROMs/boot.img".into())]
+        );
         assert_eq!(app.state.source, Source::File(Place::UsbDrive));
-        app.install(Event::Finished(Outcome::Failed(Failure::Unreadable("read /mnt/usb/ROMs/boot.img: Input/output error".into()))), 0);
+        app.install(
+            Event::Finished(Outcome::Failed(Failure::Unreadable(
+                "read /mnt/usb/ROMs/boot.img: Input/output error".into(),
+            ))),
+            0,
+        );
         tap_at(&mut app, &f, &i, Action::Back, 1000);
         assert_eq!(app.screen(), page, "back to choose another");
         assert!(app.set_usb_drive(None).is_empty());
-        assert_eq!(app.state.drive.path, "", "a drive pulled out leaves nothing of its folders");
-        assert!(app.frame(&f, &i).rows.is_none(), "the page waits for another");
+        assert_eq!(
+            app.state.drive.path, "",
+            "a drive pulled out leaves nothing of its folders"
+        );
+        assert!(
+            app.frame(&f, &i).rows.is_none(),
+            "the page waits for another"
+        );
         assert!(app.key(Key::Back, 1000).is_empty());
         assert_eq!(app.screen(), Screen::Install);
-        let unreadable = Some(UsbDrive::Unreadable("sdg holds no filesystem the kernel reads".into()));
-        assert!(app.set_usb_drive(unreadable).is_empty(), "another page reads nothing");
-        assert!(tap_at(&mut app, &f, &i, Action::Open(page), 1000).is_empty(), "nothing on the drive can be read");
+        let unreadable = Some(UsbDrive::Unreadable(
+            "sdg holds no filesystem the kernel reads".into(),
+        ));
+        assert!(
+            app.set_usb_drive(unreadable).is_empty(),
+            "another page reads nothing"
+        );
+        assert!(
+            tap_at(&mut app, &f, &i, Action::Open(page), 1000).is_empty(),
+            "nothing on the drive can be read"
+        );
     }
 
     #[test]
@@ -618,8 +895,18 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Install, &f, &i);
         app.data_waiting(None);
-        tap(&mut app, &f, &i, Action::Open(Screen::Choose(Place::Storage)));
-        app.set_place(Place::Storage, String::new(), Ok(vec![entry("ota.zip", FileKind::File)]), LISTED);
+        tap(
+            &mut app,
+            &f,
+            &i,
+            Action::Open(Screen::Choose(Place::Storage)),
+        );
+        app.set_place(
+            Place::Storage,
+            String::new(),
+            Ok(vec![entry("ota.zip", FileKind::File)]),
+            LISTED,
+        );
         app.state.install = Install::Ending;
         assert!(tap(&mut app, &f, &i, Action::ChooseEntry(0)).is_empty());
         assert_eq!(app.screen(), Screen::Choose(Place::Storage));
@@ -632,12 +919,26 @@ mod tests {
         let mut app = in_sdcard(&f, &i);
         let (x, y) = spot(&mut app, &f, &i, Action::OpenEntry(0));
         app.touch(Touch::Down(x, y), &f, 1000);
-        assert_eq!(app.deadline(1000), Some(1000 + LONG_PRESS_MS), "the press is timed");
+        assert_eq!(
+            app.deadline(1000),
+            Some(1000 + LONG_PRESS_MS),
+            "the press is timed"
+        );
         assert!(app.tick(1000 + LONG_PRESS_MS - 1).is_empty());
-        assert_eq!(app.tick(1000 + LONG_PRESS_MS), vec![Effect::Haptic], "held long enough, it opens with a tap of the motor");
+        assert_eq!(
+            app.tick(1000 + LONG_PRESS_MS),
+            vec![Effect::Haptic],
+            "held long enough, it opens with a tap of the motor"
+        );
         assert_eq!(app.screen(), Screen::FileInfo);
-        assert_eq!(app.state.file.as_ref().map(|e| e.name.as_str()), Some("DCIM"));
-        assert!(app.touch(Touch::Up, &f, 1500).is_empty(), "lifting does not open the folder as well");
+        assert_eq!(
+            app.state.file.as_ref().map(|e| e.name.as_str()),
+            Some("DCIM")
+        );
+        assert!(
+            app.touch(Touch::Up, &f, 1500).is_empty(),
+            "lifting does not open the folder as well"
+        );
         assert_eq!(app.screen(), Screen::FileInfo);
     }
 
@@ -647,19 +948,50 @@ mod tests {
         let mut app = in_sdcard(&f, &i);
         hold_entry(&mut app, &f, &i, 1);
         assert!(tap(&mut app, &f, &i, Action::PickEntry(FileOp::Copy)).is_empty());
-        assert_eq!(app.screen(), Screen::Files, "back to the folders to pick one");
-        assert_eq!(app.state.clip, Some(Clip { op: FileOp::Copy, path: "/sdcard/a.zip".into() }));
-        assert!(app.frame(&f, &i).dock.is_some(), "the bar is held at the bottom");
-        assert_eq!(tap(&mut app, &f, &i, Action::OpenEntry(0)), vec![Effect::ReadDir("/sdcard/DCIM".into())]);
+        assert_eq!(
+            app.screen(),
+            Screen::Files,
+            "back to the folders to pick one"
+        );
+        assert_eq!(
+            app.state.clip,
+            Some(Clip {
+                op: FileOp::Copy,
+                path: "/sdcard/a.zip".into()
+            })
+        );
+        assert!(
+            app.frame(&f, &i).dock.is_some(),
+            "the bar is held at the bottom"
+        );
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::OpenEntry(0)),
+            vec![Effect::ReadDir("/sdcard/DCIM".into())]
+        );
         app.set_files("/sdcard/DCIM".into(), Ok(Vec::new()), LISTED);
-        let paste = Effect::Paste { op: FileOp::Copy, path: "/sdcard/a.zip".into(), into: "/sdcard/DCIM".into(), clash: None };
+        let paste = Effect::Paste {
+            op: FileOp::Copy,
+            path: "/sdcard/a.zip".into(),
+            into: "/sdcard/DCIM".into(),
+            clash: None,
+        };
         assert_eq!(tap(&mut app, &f, &i, Action::Paste), vec![paste]);
-        app.file_job_started(FileTask::Copy { path: "/sdcard/a.zip".into(), into: "/sdcard/DCIM".into() });
-        assert_eq!(app.state.clip, None, "the entry is put down once the copy starts");
+        app.file_job_started(FileTask::Copy {
+            path: "/sdcard/a.zip".into(),
+            into: "/sdcard/DCIM".into(),
+        });
+        assert_eq!(
+            app.state.clip, None,
+            "the entry is put down once the copy starts"
+        );
         assert_eq!(app.screen(), Screen::FileJob);
         app.file_progress((50, 100), (0, 1));
         assert_eq!(app.key(Key::Back, 0), Vec::new());
-        assert_eq!(app.screen(), Screen::FileJob, "the page stays while the copy runs");
+        assert_eq!(
+            app.screen(),
+            Screen::FileJob,
+            "the page stays while the copy runs"
+        );
         app.file_job_ended(JobEnd::Done, 0);
         assert_eq!(app.screen(), Screen::Files);
         assert_eq!(app.state.job, None);
@@ -670,36 +1002,94 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = in_sdcard(&f, &i);
         let paste = |app: &mut App, op: FileOp, path: &str| {
-            app.state.clip = Some(Clip { op, path: path.into() });
+            app.state.clip = Some(Clip {
+                op,
+                path: path.into(),
+            });
             app.toast = None;
             app.refresh();
             tap(app, &f, &i, Action::Paste)
         };
         assert!(paste(&mut app, FileOp::Copy, "/sdcard").is_empty());
-        assert_eq!(app.toast.as_ref().map(|t| t.0.as_str()), Some("无法将\"sdcard\"放入其自身中"));
+        assert_eq!(
+            app.toast.as_ref().map(|t| t.0.as_str()),
+            Some("无法将\"sdcard\"放入其自身中")
+        );
+        tap(&mut app, &f, &i, Action::ClosePopup);
         assert!(paste(&mut app, FileOp::Move, "/sdcard/a.zip").is_empty());
-        assert_eq!(app.toast.as_ref().map(|t| t.0.as_str()), Some("\"a.zip\"已在该文件夹中"));
-        assert!(app.state.clip.is_some(), "the entry stays picked, for another folder");
-        let copy = Effect::Paste { op: FileOp::Copy, path: "/sdcard/a.zip".into(), into: "/sdcard".into(), clash: None };
-        assert_eq!(paste(&mut app, FileOp::Copy, "/sdcard/a.zip"), vec![copy], "a copy where the entry is makes a second one");
+        assert_eq!(
+            app.toast.as_ref().map(|t| t.0.as_str()),
+            Some("\"a.zip\"已在该文件夹中")
+        );
+        assert!(
+            app.state.clip.is_some(),
+            "the entry stays picked, for another folder"
+        );
+        let copy = Effect::Paste {
+            op: FileOp::Copy,
+            path: "/sdcard/a.zip".into(),
+            into: "/sdcard".into(),
+            clash: None,
+        };
+        assert_eq!(
+            paste(&mut app, FileOp::Copy, "/sdcard/a.zip"),
+            vec![copy],
+            "a copy where the entry is makes a second one"
+        );
     }
 
     #[test]
     fn a_taken_name_waits_for_the_user_to_choose() {
         let (f, i) = (fonts(), info());
         let mut app = in_sdcard(&f, &i);
-        app.state.clip = Some(Clip { op: FileOp::Move, path: "/tmp/a.zip".into() });
-        app.file_clash(FileOp::Move, "/tmp/a.zip".into(), "/sdcard".into(), vec!["a.zip".into()]);
+        app.state.clip = Some(Clip {
+            op: FileOp::Move,
+            path: "/tmp/a.zip".into(),
+        });
+        app.file_clash(
+            FileOp::Move,
+            "/tmp/a.zip".into(),
+            "/sdcard".into(),
+            vec!["a.zip".into()],
+        );
         assert_eq!(app.screen(), Screen::Clash);
-        let paste = Effect::Paste { op: FileOp::Move, path: "/tmp/a.zip".into(), into: "/sdcard".into(), clash: Some(ClashChoice::KeepBoth) };
-        assert_eq!(tap(&mut app, &f, &i, Action::Resolve(ClashChoice::KeepBoth)), vec![paste]);
+        let paste = Effect::Paste {
+            op: FileOp::Move,
+            path: "/tmp/a.zip".into(),
+            into: "/sdcard".into(),
+            clash: Some(ClashChoice::KeepBoth),
+        };
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::Resolve(ClashChoice::KeepBoth)),
+            vec![paste]
+        );
         assert_eq!(app.screen(), Screen::Files);
-        app.file_clash(FileOp::Move, "/tmp/a.zip".into(), "/sdcard".into(), vec!["a.zip".into()]);
+        app.file_clash(
+            FileOp::Move,
+            "/tmp/a.zip".into(),
+            "/sdcard".into(),
+            vec!["a.zip".into()],
+        );
         app.key(Key::Back, 0);
-        assert_eq!(app.screen(), Screen::Files, "turning the choice down goes back to the folder");
-        assert!(app.state.clip.is_some(), "with the entry still picked, for another folder");
-        app.file_clash(FileOp::Move, "/tmp/a.zip".into(), "/sdcard".into(), vec!["a.zip".into()]);
-        assert!(tap(&mut app, &f, &i, Action::Resolve(ClashChoice::Skip)).is_empty(), "skipping the entry leaves nothing to do");
+        assert_eq!(
+            app.screen(),
+            Screen::Files,
+            "turning the choice down goes back to the folder"
+        );
+        assert!(
+            app.state.clip.is_some(),
+            "with the entry still picked, for another folder"
+        );
+        app.file_clash(
+            FileOp::Move,
+            "/tmp/a.zip".into(),
+            "/sdcard".into(),
+            vec!["a.zip".into()],
+        );
+        assert!(
+            tap(&mut app, &f, &i, Action::Resolve(ClashChoice::Skip)).is_empty(),
+            "skipping the entry leaves nothing to do"
+        );
         assert_eq!(app.screen(), Screen::Files);
         assert_eq!(app.state.clip, None, "and nothing picked");
     }
@@ -708,16 +1098,41 @@ mod tests {
     fn a_package_or_an_image_opened_in_the_file_manager_installs_and_another_is_chosen_there() {
         let (f, i) = (fonts(), info());
         let mut app = in_sdcard(&f, &i);
-        assert_eq!(tap(&mut app, &f, &i, Action::OpenEntry(1)), vec![Effect::InstallPath("/sdcard/a.zip".into())]);
-        assert_eq!((app.screen(), app.state.source), (Screen::Installing, Source::Opened { drive: false }));
-        assert_eq!(app.state.package_name.as_deref(), Some("a.zip"), "the page names the file");
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::OpenEntry(1)),
+            vec![Effect::InstallPath("/sdcard/a.zip".into())]
+        );
+        assert_eq!(
+            (app.screen(), app.state.source),
+            (Screen::Installing, Source::Opened { drive: false })
+        );
+        assert_eq!(
+            app.state.package_name.as_deref(),
+            Some("a.zip"),
+            "the page names the file"
+        );
         app.install(Event::Finished(Outcome::Refused(Refusal::Unknown)), 0);
         tap_at(&mut app, &f, &i, Action::Back, 1000);
-        assert_eq!((app.screen(), &app.state.install), (Screen::Files, &Install::Idle), "another file is chosen where this one was");
+        assert_eq!(
+            (app.screen(), &app.state.install),
+            (Screen::Files, &Install::Idle),
+            "another file is chosen where this one was"
+        );
         let drive = format!("{USB_DRIVE}/ROMs");
-        app.set_files(drive.clone(), Ok(vec![entry("boot.img", FileKind::File)]), LISTED);
-        assert_eq!(tap_at(&mut app, &f, &i, Action::OpenEntry(0), 2000), vec![Effect::InstallPath(format!("{drive}/boot.img"))]);
-        assert_eq!(app.state.source, Source::Opened { drive: true }, "the page warns about pulling the drive out");
+        app.set_files(
+            drive.clone(),
+            Ok(vec![entry("boot.img", FileKind::File)]),
+            LISTED,
+        );
+        assert_eq!(
+            tap_at(&mut app, &f, &i, Action::OpenEntry(0), 2000),
+            vec![Effect::InstallPath(format!("{drive}/boot.img"))]
+        );
+        assert_eq!(
+            app.state.source,
+            Source::Opened { drive: true },
+            "the page warns about pulling the drive out"
+        );
     }
 
     #[test]
@@ -725,7 +1140,14 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = in_sdcard(&f, &i);
         tap(&mut app, &f, &i, Action::OpenEntry(1));
-        app.install(Event::Image { kind: ImageKind::Dtbo, size: 1 << 20, partitions: slotted(&["dtbo"]) }, 0);
+        app.install(
+            Event::Image {
+                kind: ImageKind::Dtbo,
+                size: 1 << 20,
+                partitions: slotted(&["dtbo"]),
+            },
+            0,
+        );
         assert_eq!(app.key(Key::Back, 1000), vec![Effect::Cancel]);
         assert_eq!(app.screen(), Screen::Files);
         assert!(tap_at(&mut app, &f, &i, Action::OpenEntry(1), 2000).is_empty());
@@ -737,17 +1159,36 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = in_sdcard(&f, &i);
         hold_entry(&mut app, &f, &i, 1);
-        assert_eq!(tap(&mut app, &f, &i, Action::InstallEntry), vec![Effect::InstallPath("/sdcard/a.zip".into())]);
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::InstallEntry),
+            vec![Effect::InstallPath("/sdcard/a.zip".into())]
+        );
         assert_eq!(app.screen(), Screen::Installing);
-        let link = FileKind::Link { target: "/sdcard/a.zip".into(), folder: false };
+        let link = FileKind::Link {
+            target: "/sdcard/a.zip".into(),
+            folder: false,
+        };
         let taken = [entry("boot.IMG", FileKind::File), entry("b.zip", link)];
-        let left = [entry("a.txt", FileKind::File), entry("img", FileKind::File), entry("c.zip", folder(1)), entry("d.zip", FileKind::Special)];
-        for (e, offered) in taken.into_iter().map(|e| (e, true)).chain(left.into_iter().map(|e| (e, false))) {
+        let left = [
+            entry("a.txt", FileKind::File),
+            entry("img", FileKind::File),
+            entry("c.zip", folder(1)),
+            entry("d.zip", FileKind::Special),
+        ];
+        for (e, offered) in taken
+            .into_iter()
+            .map(|e| (e, true))
+            .chain(left.into_iter().map(|e| (e, false)))
+        {
             app.state.file = Some(e);
             app.state.install = Install::Idle;
             app.stack = vec![(Screen::FileInfo, 0.0, Focus::Unset)];
             app.refresh();
-            let has = app.frame(&f, &i).hits.iter().any(|h| h.action == Action::InstallEntry);
+            let has = app
+                .frame(&f, &i)
+                .hits
+                .iter()
+                .any(|h| h.action == Action::InstallEntry);
             assert_eq!(has, offered, "{:?}", app.state.file);
         }
     }
@@ -757,37 +1198,68 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = in_sdcard(&f, &i);
         hold_entry(&mut app, &f, &i, 1);
-        assert!(app.frame(&f, &i).hits.iter().all(|h| h.action != Action::Confirm(Confirm::DeleteEntry)));
+        assert!(
+            app.frame(&f, &i)
+                .hits
+                .iter()
+                .all(|h| h.action != Action::Confirm(Confirm::DeleteEntry))
+        );
         tap(&mut app, &f, &i, Action::AskDelete);
-        assert_eq!(swipe(&mut app, &f, &i, Confirm::DeleteEntry), vec![Effect::Delete("/sdcard/a.zip".into())]);
-        app.file_job_started(FileTask::Delete { path: "/sdcard/a.zip".into() });
+        assert_eq!(
+            swipe(&mut app, &f, &i, Confirm::DeleteEntry),
+            vec![Effect::Delete("/sdcard/a.zip".into())]
+        );
+        app.file_job_started(FileTask::Delete {
+            path: "/sdcard/a.zip".into(),
+        });
         assert_eq!(app.screen(), Screen::FileJob);
-        assert_eq!(tap(&mut app, &f, &i, Action::StopJob), vec![Effect::StopJob]);
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::StopJob),
+            vec![Effect::StopJob]
+        );
         app.key(Key::Back, 0);
         assert_eq!(app.screen(), Screen::FileJob, "it stays until stopped");
         app.file_job_ended(JobEnd::Stopped, 0);
-        assert_eq!(app.screen(), Screen::FileJob, "how it ended stays to be read");
+        assert_eq!(
+            app.screen(),
+            Screen::FileJob,
+            "how it ended stays to be read"
+        );
         app.key(Key::Back, 1000);
-        assert_eq!(app.screen(), Screen::Files, "back past the entry's page, which was for an entry being deleted");
+        assert_eq!(
+            app.screen(),
+            Screen::Files,
+            "back past the entry's page, which was for an entry being deleted"
+        );
     }
 
     #[test]
     fn work_that_ends_on_its_page_takes_the_title_of_how_it_ended() {
         let (f, i) = (fonts(), info());
         let mut app = in_sdcard(&f, &i);
-        app.file_job_started(FileTask::Copy { path: "/sdcard/a.zip".into(), into: "/tmp".into() });
+        app.file_job_started(FileTask::Copy {
+            path: "/sdcard/a.zip".into(),
+            into: "/tmp".into(),
+        });
         let mut c = Canvas::new(W, H);
         app.compose(&mut c, &f, &i, "12:00", 0);
         app.file_job_ended(JobEnd::Stopped, 0);
         app.compose(&mut c, &f, &i, "12:00", 16);
-        assert_eq!(app.titles.as_ref().map(|((title, _), _, _)| *title), Some("复制未完成"));
+        assert_eq!(
+            app.titles.as_ref().map(|((title, _), _, _)| *title),
+            Some("复制未完成")
+        );
     }
 
     #[test]
     fn an_unreadable_folder_offers_nothing_to_open() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Files, W, H, PPD);
-        app.set_files("/data".into(), Err("read /data: Permission denied (os error 13)".into()), LISTED);
+        app.set_files(
+            "/data".into(),
+            Err("read /data: Permission denied (os error 13)".into()),
+            LISTED,
+        );
         let fr = app.frame(&f, &i);
         assert!(fr.hits.is_empty() && fr.rows.is_none());
     }
@@ -798,18 +1270,33 @@ mod tests {
         let mut app = App::new(Screen::Files, W, H, PPD);
         let many = Vec::from_fn(5000, |k| entry(&format!("IMG_{k:05}.jpg"), FileKind::File));
         app.set_files("/sdcard/DCIM/Camera".into(), Ok(many), LISTED);
-        let rows = app.frame(&f, &i).rows.as_ref().expect("the entries are listed").count();
+        let rows = app
+            .frame(&f, &i)
+            .rows
+            .as_ref()
+            .expect("the entries are listed")
+            .count();
         assert_eq!(rows, 5000, "every entry has its row");
         let mut c = Canvas::new(W, H);
         app.compose(&mut c, &f, &i, "12:00", 0);
         let end = app.max_scroll();
         scroll_to(&mut app, &f, end, 1000);
         app.compose(&mut c, &f, &i, "12:00", 2000);
-        assert!(app.drawn.len() < 40, "only the rows near the screen are kept drawn: {}", app.drawn.len());
-        assert!(app.drawn.iter().any(|(k, _)| *k == 4999), "the last row shows");
+        assert!(
+            app.drawn.len() < 40,
+            "only the rows near the screen are kept drawn: {}",
+            app.drawn.len()
+        );
+        assert!(
+            app.drawn.iter().any(|(k, _)| *k == 4999),
+            "the last row shows"
+        );
         tap_at(&mut app, &f, &i, Action::OpenEntry(4999), 3000);
         assert_eq!(app.screen(), Screen::FileInfo);
-        assert_eq!(app.state.file.as_ref().map(|e| e.name.as_str()), Some("IMG_04999.jpg"));
+        assert_eq!(
+            app.state.file.as_ref().map(|e| e.name.as_str()),
+            Some("IMG_04999.jpg")
+        );
     }
 
     #[test]
@@ -823,12 +1310,23 @@ mod tests {
         scroll_to(&mut app, &f, 9000.0, 0);
         let (_, y) = spot(&mut app, &f, &i, Action::OpenEntry(36));
         assert!(y > 0.0 && y < H as f32, "row 36 is on screen at {y}");
-        assert_eq!(tap_at(&mut app, &f, &i, Action::OpenEntry(36), 2000), vec![Effect::ReadDir("/dir036".into())]);
-        app.set_files("/dir036".into(), Ok(vec![entry("a", FileKind::File)]), LISTED);
+        assert_eq!(
+            tap_at(&mut app, &f, &i, Action::OpenEntry(36), 2000),
+            vec![Effect::ReadDir("/dir036".into())]
+        );
+        app.set_files(
+            "/dir036".into(),
+            Ok(vec![entry("a", FileKind::File)]),
+            LISTED,
+        );
         assert_eq!(app.top().1, 0.0, "a folder opened starts from its top");
         assert_eq!(app.key(Key::Back, 3000), vec![Effect::ReadDir("/".into())]);
         app.set_files("/".into(), Ok(folders), LISTED);
-        assert_eq!(app.top().1, 9000.0, "back up, the folder is where it was left");
+        assert_eq!(
+            app.top().1,
+            9000.0,
+            "back up, the folder is where it was left"
+        );
     }
 
     #[test]
@@ -841,21 +1339,37 @@ mod tests {
         app.frame(&f, &i);
         scroll_to(&mut app, &f, 9000.0, 0);
         app.tick(2000);
-        assert_eq!((app.title.level(2000), app.bar.level(2000)), (1.0, 1.0), "scrolled down, the bar is up");
+        assert_eq!(
+            (app.title.level(2000), app.bar.level(2000)),
+            (1.0, 1.0),
+            "scrolled down, the bar is up"
+        );
         // The runtime lists a folder as it is asked to, then goes round its
         // loop: time passes, and the next frame is the folder's first.
         let mut c = Canvas::new(W, H);
         tap_at(&mut app, &f, &i, Action::OpenEntry(36), 3000);
-        app.set_files("/dir036".into(), Ok(vec![entry("a", FileKind::File)]), LISTED);
+        app.set_files(
+            "/dir036".into(),
+            Ok(vec![entry("a", FileKind::File)]),
+            LISTED,
+        );
         app.tick(3008);
         app.compose(&mut c, &f, &i, "12:00", 3008);
-        assert_eq!((app.title.level(3008), app.bar.level(3008)), (0.0, 0.0), "a folder opened at its top has only its large title");
+        assert_eq!(
+            (app.title.level(3008), app.bar.level(3008)),
+            (0.0, 0.0),
+            "a folder opened at its top has only its large title"
+        );
         app.tick(4008);
         assert_eq!(app.key(Key::Back, 4100), vec![Effect::ReadDir("/".into())]);
         app.set_files("/".into(), Ok(folders), LISTED);
         app.tick(4108);
         app.compose(&mut c, &f, &i, "12:00", 4108);
-        assert_eq!((app.title.level(4108), app.bar.level(4108)), (1.0, 1.0), "back up, the list is under the bar from the first frame");
+        assert_eq!(
+            (app.title.level(4108), app.bar.level(4108)),
+            (1.0, 1.0),
+            "back up, the list is under the bar from the first frame"
+        );
         assert_ne!(app.deadline(4108), Some(0), "nothing eases in after it");
     }
 
@@ -865,18 +1379,33 @@ mod tests {
         let mut app = App::new(Screen::Files, W, H, PPD);
         let many = Vec::from_fn(200, |k| entry(&format!("lib{k:03}.so"), FileKind::File));
         app.set_files("/system/lib64".into(), Ok(many), LISTED);
-        assert_eq!(tap(&mut app, &f, &i, Action::OpenAncestor(1)), vec![Effect::ReadDir("/system".into())]);
+        assert_eq!(
+            tap(&mut app, &f, &i, Action::OpenAncestor(1)),
+            vec![Effect::ReadDir("/system".into())]
+        );
         scroll_to(&mut app, &f, 6000.0, 0);
         app.tick(2000);
         let t = app.theme();
         let (_, y) = spot(&mut app, &f, &i, Action::OpenAncestor(0));
-        assert!(y > widgets::bar_bottom(&t) && y < widgets::bar_bottom(&t) + t.m.dp(51.0), "the capsules stay under the bar: {y}");
+        assert!(
+            y > widgets::bar_bottom(&t) && y < widgets::bar_bottom(&t) + t.m.dp(51.0),
+            "the capsules stay under the bar: {y}"
+        );
         let mut c = Canvas::new(W, H);
         app.compose(&mut c, &f, &i, "12:00", 2000);
         let (x, _) = spot(&mut app, &f, &i, Action::OpenAncestor(0));
-        let px = |c: &Canvas, x: f32, y: f32| c.data[(y as usize * W as usize + x as usize) * 4..][..3].to_vec();
-        assert_eq!(px(&c, x - t.m.dp(20.0), y), vec![243, 244, 247], "the root's capsule shows over the list");
-        assert_eq!(tap_at(&mut app, &f, &i, Action::OpenAncestor(0), 3000), vec![Effect::ReadDir("/".into())]);
+        let px = |c: &Canvas, x: f32, y: f32| {
+            c.data[(y as usize * W as usize + x as usize) * 4..][..3].to_vec()
+        };
+        assert_eq!(
+            px(&c, x - t.m.dp(20.0), y),
+            vec![243, 244, 247],
+            "the root's capsule shows over the list"
+        );
+        assert_eq!(
+            tap_at(&mut app, &f, &i, Action::OpenAncestor(0), 3000),
+            vec![Effect::ReadDir("/".into())]
+        );
         // The strip's empty end covers the rows beneath it.
         app.touch(Touch::Down(W as f32 - t.m.dp(40.0), y), &f, 4000);
         assert!(app.touch(Touch::Up, &f, 4000).is_empty());
@@ -892,19 +1421,41 @@ mod tests {
         app.set_files("/".into(), Ok(folders.clone()), LISTED);
         app.frame(&f, &i);
         press(&mut app, Key::VolumeDown, 0);
-        assert_eq!(lit(&mut app, &f, &i), Some(Stop::Hit(Action::OpenEntry(0))), "the first entry, below the path");
+        assert_eq!(
+            lit(&mut app, &f, &i),
+            Some(Stop::Hit(Action::OpenEntry(0))),
+            "the first entry, below the path"
+        );
         for _ in 0..40 {
             press(&mut app, Key::VolumeDown, 0);
         }
-        assert_eq!(lit(&mut app, &f, &i), Some(Stop::Hit(Action::OpenEntry(40))));
+        assert_eq!(
+            lit(&mut app, &f, &i),
+            Some(Stop::Hit(Action::OpenEntry(40)))
+        );
         app.tick(5000);
         let row = app.lit().expect("lit");
         assert!(app.shows(&row, app.top().1), "scrolled into view");
-        assert_eq!(press(&mut app, Key::Power, 5000), vec![Effect::ReadDir("/dir040".into())]);
-        app.set_files("/dir040".into(), Ok(vec![entry("a", FileKind::File)]), LISTED);
-        assert_eq!(lit(&mut app, &f, &i), Some(Stop::Hit(Action::OpenEntry(0))), "a folder opened lights its first entry");
+        assert_eq!(
+            press(&mut app, Key::Power, 5000),
+            vec![Effect::ReadDir("/dir040".into())]
+        );
+        app.set_files(
+            "/dir040".into(),
+            Ok(vec![entry("a", FileKind::File)]),
+            LISTED,
+        );
+        assert_eq!(
+            lit(&mut app, &f, &i),
+            Some(Stop::Hit(Action::OpenEntry(0))),
+            "a folder opened lights its first entry"
+        );
         assert_eq!(app.key(Key::Back, 6000), vec![Effect::ReadDir("/".into())]);
         app.set_files("/".into(), Ok(folders), LISTED);
-        assert_eq!(lit(&mut app, &f, &i), Some(Stop::Hit(Action::OpenEntry(40))), "back up, the folder left is lit");
+        assert_eq!(
+            lit(&mut app, &f, &i),
+            Some(Stop::Hit(Action::OpenEntry(40))),
+            "back up, the folder left is lit"
+        );
     }
 }

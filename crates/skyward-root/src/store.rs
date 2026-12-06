@@ -10,27 +10,38 @@ use std::path::{Path, PathBuf};
 /// partition at `adb`: a folder with a `module.prop`, the rest left out as
 /// the solutions themselves leave it out.
 pub fn modules_at(adb: &Path) -> Result<Vec<Module>> {
-    let dir = adb.join("modules");
-    if !dir.is_dir() {
-        return Ok(Vec::new());
+    use std::collections::BTreeMap;
+    let mut by_id: BTreeMap<String, Module> = BTreeMap::new();
+    for (folder, staged) in [("modules", false), ("modules_update", true)] {
+        let dir = adb.join(folder);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e).with_context(|| format!("read {}", dir.display())),
+        };
+        for entry in entries {
+            let entry = entry.with_context(|| format!("read {}", dir.display()))?;
+            let path = entry.path();
+            let Some(id) = entry.file_name().to_str().map(str::to_owned) else { continue };
+            if !entry.file_type()?.is_dir() || id.starts_with('.') { continue; }
+            let prop = path.join(PROP);
+            match fs::symlink_metadata(&prop) {
+                Ok(info) if info.is_file() => (),
+                Ok(_) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e).with_context(|| format!("read {}", prop.display())),
+            }
+            if let Some(active) = by_id.get_mut(&id) {
+                active.merging = true;
+            } else {
+                let mut module = Module::read(&path, &id)?;
+                module.staged_only = staged;
+                module.merging |= staged;
+                by_id.insert(id, module);
+            }
+        }
     }
-    let mut found = Vec::new();
-    for entry in fs::read_dir(&dir).with_context(|| format!("read {}", dir.display()))? {
-        let entry = entry.with_context(|| format!("read {}", dir.display()))?;
-        let Ok(kind) = entry.file_type() else { continue };
-        if !kind.is_dir() {
-            continue;
-        }
-        let Some(id) = entry.file_name().to_str().map(str::to_string) else { continue };
-        if !module::valid_id(&id) || !entry.path().join(PROP).is_file() {
-            continue;
-        }
-        // A module whose `module.prop` cannot be read is no module the
-        // pages can show, and no module the solution serves either.
-        if let Ok(m) = Module::read(&entry.path(), &id) {
-            found.push(m);
-        }
-    }
+    let mut found: Vec<_> = by_id.into_values().collect();
     found.sort_by_cached_key(|m| (m.name.to_lowercase(), m.id.clone()));
     Ok(found)
 }
@@ -64,7 +75,7 @@ pub fn set_removing(adb: &Path, id: &str, on: bool) -> Result<()> {
 pub fn disable_all(adb: &Path) -> Result<usize> {
     let mut count = 0;
     for m in modules_at(adb)? {
-        if m.disabled {
+        if m.disabled || !m.manageable() {
             continue;
         }
         set_enabled(adb, &m.id, false)?;
@@ -77,12 +88,13 @@ pub fn disable_all(adb: &Path) -> Result<usize> {
 fn dir_of(adb: &Path, id: &str) -> Result<PathBuf> {
     ensure!(module::valid_id(id), "{id:?} is no module's name");
     let dir = adb.join("modules").join(id);
-    ensure!(dir.join(PROP).is_file(), "{id} is not a module the solution serves");
+    ensure!(fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) && fs::symlink_metadata(dir.join(PROP)).is_ok_and(|m| m.is_file()), "{id} is not a module the solution serves");
     Ok(dir)
 }
 
 fn touch(path: &Path) -> Result<()> {
-    File::create(path).with_context(|| format!("write {}", path.display()))?;
+    // Creation must not follow a flag replaced with a symlink.
+    File::create_new(path).with_context(|| format!("write {}", path.display()))?;
     // The solutions read the flag beside the module's files, so it carries
     // the label they carry, not whatever the recovery's own domain leaves.
     crate::perm::set_label(path, crate::perm::SYSTEM)
@@ -122,6 +134,21 @@ mod tests {
         let found = modules_at(&adb).unwrap();
         assert_eq!(found.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["busybox", "zram"], "by name");
         assert!(found.iter().all(|m| m.size > 0), "each takes the room of its prop");
+    }
+
+    #[test]
+    fn pending_metadata_is_deduplicated_and_never_mutated_by_disable_all() {
+        let phone = phone(&["zram", "9legacy"]); let adb = phone.path().join("adb");
+        for id in ["zram", "next"] {
+            let dir = adb.join("modules_update").join(id); fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(PROP), b"name=Pending\n").unwrap();
+        }
+        fs::write(adb.join("modules/zram/module.prop"), b"\xef\xbb\xbfname=Live\ndescription=\xff\n").unwrap();
+        let rows = modules_at(&adb).unwrap(); assert_eq!(rows.len(), 3);
+        let active = rows.iter().find(|m| m.id == "zram").unwrap(); assert!(active.merging && active.manageable()); assert_eq!(active.name, "Live");
+        assert!(rows.iter().find(|m| m.id == "next").unwrap().staged_only);
+        assert_eq!(disable_all(&adb).unwrap(),1); assert!(!adb.join("modules_update/next/disable").exists());
+        assert!(!adb.join("modules/9legacy/disable").exists());
     }
 
     #[test]

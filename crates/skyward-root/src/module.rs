@@ -35,6 +35,8 @@ pub struct Module {
     pub removing: bool,
     /// The update staged for it is merged at the next start.
     pub merging: bool,
+    /// Found only in modules_update; the root manager has not activated it yet.
+    pub staged_only: bool,
     /// It mounts nothing of its own over the system.
     pub skip_mount: bool,
     /// It runs a script of its own from the manager, `action.sh`.
@@ -46,10 +48,15 @@ pub struct Module {
 }
 
 impl Module {
+    /// A module can be changed only in the active store under a valid ID.
+    pub fn manageable(&self) -> bool {
+        !self.staged_only && valid_id(&self.id)
+    }
+
     /// Read the module in `dir`, which the store names `id`.
     pub fn read(dir: &Path, id: &str) -> Result<Module> {
-        let text = fs::read_to_string(dir.join(PROP)).with_context(|| format!("read {} of {id}", dir.join(PROP).display()))?;
-        let props = fields(&text);
+        let bytes = fs::read(dir.join(PROP)).with_context(|| format!("read {} of {id}", dir.join(PROP).display()))?;
+        let props = fields(&String::from_utf8_lossy(&bytes));
         let get = |key: &str| props.get(key).map(|v| v.as_str()).filter(|v| !v.is_empty()).map(str::to_string);
         Ok(Module {
             id: id.to_string(),
@@ -61,6 +68,7 @@ impl Module {
             disabled: dir.join(DISABLE).exists(),
             removing: dir.join(REMOVE).exists(),
             merging: dir.join(UPDATE).exists(),
+            staged_only: false,
             skip_mount: dir.join(SKIP_MOUNT).exists(),
             has_action: dir.join("action.sh").is_file(),
             has_web: dir.join("webroot/index.html").is_file(),
@@ -81,7 +89,7 @@ pub fn valid_id(id: &str) -> bool {
 /// that are blank or start with a `#` left out.
 pub fn fields(text: &str) -> BTreeMap<String, String> {
     let mut props = BTreeMap::new();
-    for line in text.lines() {
+    for line in text.trim_start_matches('\u{feff}').lines() {
         let line = line.trim_end_matches('\r').trim();
         if line.is_empty() || line.starts_with('#') {
             continue;

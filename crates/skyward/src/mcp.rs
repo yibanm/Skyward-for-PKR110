@@ -10,6 +10,36 @@ use std::path::Path;
 
 pub mod lan;
 
+/// Publish only the redacted UI checkpoint; the separate USB process reads it.
+#[cfg(target_os = "android")]
+pub fn publish_snapshot(app: &skyward_ui::App, now: u64) {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    if now.saturating_sub(LAST.load(Ordering::Relaxed)) < 750 {
+        return;
+    }
+    LAST.store(now, Ordering::Relaxed);
+    let mut snapshot = skyward_ui::diagnostics::snapshot(app);
+    snapshot["sampledAtUptimeMs"] = json!(now);
+    let write = || -> Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open("/tmp/skyward-diagnostics.tmp")?;
+        serde_json::to_writer(&mut file, &snapshot)?;
+        file.flush()?;
+        std::fs::rename(
+            "/tmp/skyward-diagnostics.tmp",
+            "/tmp/skyward-diagnostics.json",
+        )?;
+        Ok(())
+    };
+    let _ = write();
+}
+
 const PROTOCOL: &str = "2025-11-25";
 const SUPPORTED_PROTOCOLS: [&str; 3] = [PROTOCOL, "2025-06-18", "2025-03-26"];
 
@@ -129,6 +159,7 @@ fn tools() -> Vec<Value> {
         ),
     ]
     .into_iter()
+    .chain(skyward_ui::diagnostics::TOOLS.iter().map(|(name, _)| (*name, "Read a live, read-only feature checkpoint. Passwords, keys and clipboard contents are redacted.")))
     .map(|(name, description)| {
         json!({
             "name": name,
@@ -227,7 +258,24 @@ pub fn read_only_tool(name: &str) -> Result<Value> {
             };
             Ok(json!({ "snapshot": format!("{snapshot:?}"), "standing": standing }))
         }
-        other => bail!("unknown read-only tool {other:?}"),
+        other => {
+            let snapshot: Value = match std::fs::read("/tmp/skyward-diagnostics.json") {
+                Ok(bytes) => serde_json::from_slice(&bytes)?,
+                Err(_) => {
+                    return Ok(
+                        json!({"available":false,"source":"Recovery UI","reason":"No live UI checkpoint available; keep the Recovery interface running"}),
+                    );
+                }
+            };
+            let value = skyward_ui::diagnostics::select(&snapshot, other)
+                .ok_or_else(|| anyhow::anyhow!("unknown read-only tool {other:?}"))?;
+            let age = std::fs::metadata("/tmp/skyward-diagnostics.json")
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.elapsed().ok())
+                .map(|age| age.as_millis() as u64);
+            Ok(json!({"available":true,"source":"Recovery UI","snapshotAgeMs":age,"value":value}))
+        }
     }
 }
 
@@ -254,7 +302,7 @@ mod tests {
         );
         assert_eq!(responses[0]["result"]["protocolVersion"], PROTOCOL);
         let tools = responses[1]["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 5 + skyward_ui::diagnostics::TOOLS.len());
         assert!(
             tools
                 .iter()
@@ -299,7 +347,7 @@ mod tests {
             called.push(name.to_owned());
             Ok(json!({ "tool": name }))
         });
-        assert_eq!(called.len(), 5);
+        assert_eq!(called.len(), 5 + skyward_ui::diagnostics::TOOLS.len());
         assert!(
             responses
                 .iter()

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skyward MCP · 连接电脑</title>
+<style>
+*{box-sizing:border-box}body{margin:40px auto;padding:0 24px;max-width:760px;background:#f3f4f6;color:#172033;font:16px/1.6 system-ui}h1{font-size:32px}section{background:white;padding:24px;border-radius:24px;margin:20px 0}label{display:block;margin-top:16px;color:#657084}input,textarea{width:100%;padding:12px;border:1px solid #dce1ea;border-radius:12px;font:14px/1.5 monospace}textarea{min-height:250px;resize:vertical}button{margin:12px 8px 0 0;padding:12px 18px;background:#3280ff;color:white;border:0;border-radius:24px;font:inherit;cursor:pointer}button:disabled{opacity:.4;cursor:default}#status{min-height:28px;white-space:pre-wrap}small{color:#657084}
+</style>
+<h1>Skyward MCP</h1><p>手机和电脑连接同一局域网，在 Android 预览的 MCP 页面查看密钥。此服务可真实连接，只读工具查询当前 Android 的信息。</p>
+<section><label for="address">MCP 地址</label><input id="address" readonly>
+<button id="copy-address">复制地址</button><label for="key">访问密钥</label>
+<input id="key" autocomplete="off" spellcheck="false" type="password"><button id="show">显示密钥</button><button id="copy-key">复制密钥</button>
+<button id="check">测试连接</button><p id="status" role="status"></p></section>
+<section><label for="config">客户端配置 · Streamable HTTP</label><textarea id="config" readonly></textarea>
+<button id="copy-config" disabled>复制完整配置</button><button id="download" disabled>下载配置文件</button>
+<p><small>配置包含访问密钥。关闭服务或重新生成密钥后，旧配置失效。局域网 HTTP 采用明文传输。</small></p></section>
+<script>
+function wire(s){if(s.length && !s.startsWith('skw~') && /^[A-Za-z0-9._~+/=\-]+$/.test(s))return s;return 'skw~'+Array.from(new TextEncoder().encode(s),b=>b.toString(16).padStart(2,'0')).join('')}
+
+const el=id=>document.getElementById(id), address=el('address'), key=el('key'), config=el('config');
+address.value=location.origin+'/mcp';
+function update(){config.value=JSON.stringify({mcpServers:{skyward:{type:'http',url:address.value,headers:{Authorization:'Bearer '+wire(key.value)}}}},null,2);el('copy-config').disabled=el('download').disabled=!key.value.trim()}
+function status(text){el('status').textContent=text}
+async function copy(value){try{if(navigator.clipboard&&isSecureContext)await navigator.clipboard.writeText(value);else{const t=document.createElement('textarea');t.value=value;t.style.position='fixed';t.style.left='-9999px';document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok)throw Error('copy')}status('已复制到电脑剪贴板')}catch(e){status('请在下方配置框中全选并复制');config.focus();config.select()}}
+key.addEventListener('input',update);update();
+el('show').onclick=()=>{key.type=key.type==='password'?'text':'password';el('show').textContent=key.type==='password'?'显示密钥':'隐藏密钥'};
+el('copy-address').onclick=()=>copy(address.value);el('copy-key').onclick=()=>copy(key.value.trim());el('copy-config').onclick=()=>{if(key.value.trim())copy(config.value)};
+el('download').onclick=async()=>{try{const r=await fetch('/config',{headers:{Authorization:'Bearer '+wire(key.value)}});if(!r.ok)throw Error('HTTP '+r.status);const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='skyward-mcp.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('配置文件已下载')}catch(e){status('下载失败 · '+e.message)}};
+el('check').onclick=async()=>{try{const r=await fetch('/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+wire(key.value)},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'connection-page',version:'1'}}})});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();if(j.error)throw Error(j.error.message);status('连接成功 · '+j.result.serverInfo.name+' '+j.result.serverInfo.version)}catch(e){status('连接失败 · '+e.message)}};
+</script></html>

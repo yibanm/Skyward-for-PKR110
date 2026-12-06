@@ -120,6 +120,15 @@ mod tests {
     }
 
     impl<'ast> Visit<'ast> for Texts {
+        fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+            // Test fixtures (for example arbitrary MCP keys) are not UI text.
+            if item.attrs.iter().any(|attr| attr.path().is_ident("cfg")
+                && attr.parse_args::<syn::Path>().is_ok_and(|path| path.is_ident("test"))) {
+                return;
+            }
+            syn::visit::visit_item_mod(self, item);
+        }
+
         fn visit_lit_str(&mut self, lit: &'ast syn::LitStr) {
             self.0.push(lit.value());
         }
@@ -156,9 +165,20 @@ mod tests {
     }
 
     #[test]
+    fn typeface_source_scan_reads_ui_text_but_not_test_fixtures() {
+        let file = syn::parse_file(r#"const TITLE: &str = "Fastboot";
+            #[cfg(test)] mod tests { const KEY: &str = "🙂"; }"#).unwrap();
+        let mut texts = Texts::default();
+        texts.visit_file(&file);
+        assert_eq!(texts.0, ["Fastboot"]);
+    }
+
+    #[test]
     fn the_typeface_draws_every_text_the_pages_write() {
         let f = crate::font::bundled();
-        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let manifest = std::env::var_os("SKYWARD_TEST_SOURCE_ROOT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
         let mut source = Texts::default();
         read(&mut source, &manifest.join("src"));
         assert!(source.0.iter().any(|t| t.contains("Fastboot")), "the texts the source writes itself are read");

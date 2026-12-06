@@ -153,6 +153,8 @@ mod tests {
         restarted.take_settings(Some(&kept), None);
         assert_eq!(restarted.state.wlan_saved[0].credential, credential);
         restarted.act(Action::Toggle(Switch::RememberWlan), 0);
+        assert_eq!(restarted.settings().wlan_networks.len(), 1, "a destructive preference change waits for confirmation");
+        restarted.act(Action::ConfirmDisableRememberWlan, 1);
         assert!(restarted.settings().wlan_networks.is_empty());
         assert!(!restarted.settings().text().contains("test-network-credential"));
     }
@@ -230,7 +232,11 @@ mod tests {
         assert_eq!(fmt::wlan_value(Lang::Hans, app.state.wlan.as_ref().unwrap()), "Skyward");
         tap(&mut app, &f, &i, Action::OpenJoined);
         assert_eq!(app.screen(), Screen::WlanNetwork);
-        assert_eq!(tap(&mut app, &f, &i, Action::LeaveNetwork), vec![Effect::LeaveWlan]);
+        assert!(tap(&mut app, &f, &i, Action::LeaveNetwork).is_empty());
+        assert!(app.state.popup.is_some());
+        let confirm=app.popup_hits().into_iter().find(|h|h.action==Action::ConfirmLeaveNetwork).unwrap().rect.centre();
+        assert!(app.touch(Touch::Down(confirm.0,confirm.1),&f,1).is_empty());
+        assert_eq!(app.touch(Touch::Up,&f,2),vec![Effect::LeaveWlan]);
         assert_eq!(app.screen(), Screen::Wlan);
         assert_eq!(tap(&mut app, &f, &i, Action::Toggle(Switch::Wlan)), vec![Effect::Wlan(false)]);
         assert_eq!(app.state.wlan, Some(Wlan::default()));
@@ -297,7 +303,7 @@ mod tests {
         let frame = app.frame(&f, &i);
         assert!(frame.hits.iter().all(|h| matches!(h.action, Action::CloseChoices | Action::PickSecurity(_))));
         assert!(frame.caret.is_none(), "no cursor shows through the list");
-        let below = (W as f32 / 2.0, H as f32 - 20.0);
+        let below = (W as f32 / 2.0, app.theme().m.h as f32 - 20.0);
         app.touch(Touch::Down(below.0, below.1), &f, 0);
         app.touch(Touch::Up, &f, 0);
         let a = app.state.adding.clone().unwrap();

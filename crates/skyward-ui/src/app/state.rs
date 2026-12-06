@@ -6,6 +6,15 @@ use super::*;
 /// stands.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
+    pub security: OperationSecurity,
+    pub popup: Option<Popup>,
+    pub diagnostic_error: Option<String>,
+    pub capture_ball_seen:bool,
+    pub capture_ball_transition:Option<(u64,bool)>,
+    pub capture_hidden_for_export:bool,
+    pub mcp_edit_key: bool,
+    pub mcp_reveal: bool,
+    pub mcp_edit: Secret,
     /// The language the pages speak.
     pub lang: Lang,
     /// The language was chosen on the language page, now or at an earlier
@@ -37,6 +46,7 @@ pub struct State {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    pub confirm_operations: bool,
     pub screenshot_ball: bool,
     pub capture_menu: bool,
     pub gif_recording: bool,
@@ -45,11 +55,15 @@ pub struct State {
     pub screenshot_ball_x: f32,
     pub screenshot_ball_y: f32,
     pub remember_wlan: bool,
+    pub auto_wlan: bool,
     pub mcp_enabled: bool,
     pub mcp_address: Option<String>,
     pub mcp_key: Secret,
     pub mcp_error: Option<String>,
     pub clipboard: Secret,
+    /// A windowed host can forward each copy to its system clipboard.
+    pub clipboard_system: bool,
+    pub clipboard_revision: u64,
     pub wlan_saved: Vec<SavedNetwork>,
     pub wlan_pending: Option<SavedNetwork>,
     /// Replace edge gestures with tappable Back and Home controls.
@@ -77,6 +91,9 @@ pub struct State {
     /// A zip's install script runs only if the zip was signed with one of
     /// the phone's update keys.
     pub check_signature: bool,
+    /// A package is installed without being checked to be for this phone,
+    /// which the names the phone answers to would tell.
+    pub skip_device_check: bool,
     /// The phone keeps its recovery in a partition of each slot, which the
     /// install page then offers to keep Skyward in.
     pub recovery_partitions: bool,
@@ -146,6 +163,8 @@ pub struct State {
     pub file_sort: FileSort,
     pub file_sort_descending: bool,
     pub file_favorites: Vec<String>,
+    /// A popup over the current manager or installer; never a stack page.
+    pub file_menu: Option<Screen>,
     /// The folder of internal storage a file to install is chosen in, its
     /// path from the top of the storage.
     pub storage: Folder,
@@ -247,6 +266,16 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         State {
+            security: OperationSecurity::default(),
+            popup: None,
+            diagnostic_error: None,
+            // The default shortcut is already visible on the first frame.
+            capture_ball_seen:true,
+            capture_ball_transition:None,
+            capture_hidden_for_export:false,
+            mcp_edit_key: false,
+            mcp_reveal: false,
+            mcp_edit: Secret::default(),
             lang: Lang::Hans,
             language_chosen: false,
             dark: false,
@@ -260,17 +289,21 @@ impl Default for State {
             vibrate: true,
             vibration: SLIDER_START,
             file_transfer: true,
-            screenshot_ball: false,
+            confirm_operations: true,
+            screenshot_ball: true,
             capture_menu: false,
             gif_recording: false,
             screenshot_ball_x: 0.82,
             screenshot_ball_y: 0.5,
             remember_wlan: false,
+            auto_wlan: true,
             mcp_enabled: false,
             mcp_address: None,
             mcp_key: Secret::default(),
             mcp_error: None,
             clipboard: Secret::default(),
+            clipboard_system: false,
+            clipboard_revision: 0,
             wlan_saved: Vec::new(),
             wlan_pending: None,
             navigation_buttons: false,
@@ -286,6 +319,7 @@ impl Default for State {
             package_name: None,
             script_output: Vec::new(),
             check_signature: false,
+            skip_device_check: false,
             recovery_partitions: false,
             keep_recovery: true,
             reflash: None,
@@ -299,7 +333,7 @@ impl Default for State {
             restore: None,
             backup_job: None,
             logs: [true, true],
-            logs_to: 0,
+            logs_to: 1,
             boot_slots: None,
             next_slot: None,
             dual_boot: false,
@@ -317,6 +351,7 @@ impl Default for State {
             file_sort: FileSort::default(),
             file_sort_descending: false,
             file_favorites: Vec::new(),
+            file_menu: None,
             storage: Folder::new(""),
             usb_drive: None,
             drive: Folder::new(""),
@@ -324,7 +359,10 @@ impl Default for State {
             card: Folder::new(""),
             virtual_sd_free: None,
             file: None,
-            fastboot: Fastboot { running: false, link: UsbLink::Unplugged },
+            fastboot: Fastboot {
+                running: false,
+                link: UsbLink::Unplugged,
+            },
             erase: Erase::default(),
             asked: Asked::default(),
             clip: None,
@@ -433,7 +471,9 @@ impl State {
 
     /// Whether Skyward is being updated.
     pub fn updating_skyward(&self) -> bool {
-        self.skyward_job.as_ref().is_some_and(|j| j.outcome.is_none())
+        self.skyward_job
+            .as_ref()
+            .is_some_and(|j| j.outcome.is_none())
     }
 
     /// Whether the phone has the page `screen`: the WLAN page where the

@@ -1,4 +1,4 @@
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
@@ -26,8 +26,13 @@ pub mod ramdisk {
     /// stock recovery does not carry, and unzip, whose stock version holds
     /// all that `-p` takes out in memory. Each is a link to the recovery
     /// service binary beside it, which runs the command it is started as.
-    pub const COMMANDS: [&str; 5] =
-        ["system/bin/7za", "system/bin/avbctl", "system/bin/resetprop", "system/bin/unzip", "system/bin/zstd"];
+    pub const COMMANDS: [&str; 5] = [
+        "system/bin/7za",
+        "system/bin/avbctl",
+        "system/bin/resetprop",
+        "system/bin/unzip",
+        "system/bin/zstd",
+    ];
     /// The first property file init loads in recovery mode.
     pub const PROP_DEFAULT: &str = "prop.default";
     /// The scheduling profiles libprocessgroup reads.
@@ -320,6 +325,12 @@ pub struct Names {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Device {
     pub codename: String,
+    /// The other names the phone's own builds give it, which its update
+    /// and wipe packages name it by: OPPO's builds say the model code,
+    /// such as `OP60EBL1`, where the phone is known by a codename of its
+    /// own, and an older build may say another name again.
+    #[serde(default)]
+    pub aliases: Vec<String>,
     #[serde(default)]
     pub brand: String,
     #[serde(default)]
@@ -332,6 +343,14 @@ pub struct Device {
     /// System property that carries the vendor OS version.
     #[serde(default = "default_os_version_prop")]
     pub os_version_prop: String,
+}
+
+impl Device {
+    /// The names the phone answers to, its codename first: what a package
+    /// that is for it may call it, and what the pages call it.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.codename.as_str()).chain(self.aliases.iter().map(String::as_str))
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -365,7 +384,10 @@ pub struct Modules {
 
 impl Default for Modules {
     fn default() -> Self {
-        Self { sources: default_module_sources(), load: Vec::new() }
+        Self {
+            sources: default_module_sources(),
+            load: Vec::new(),
+        }
     }
 }
 
@@ -497,7 +519,10 @@ const CAPABILITIES: [&str; 41] = [
 /// The kernel's number for a capability, by the name init's capabilities
 /// line gives it.
 pub fn capability(name: &str) -> Option<u32> {
-    CAPABILITIES.iter().position(|c| *c == name).map(|n| n as u32)
+    CAPABILITIES
+        .iter()
+        .position(|c| *c == name)
+        .map(|n| n as u32)
 }
 
 /// A property of the installed system, and a value it may have.
@@ -511,13 +536,16 @@ impl Service {
     /// Whether the program, or a directory it loads libraries from, is
     /// under `dir`: without what is mounted there it cannot start again.
     pub fn uses(&self, dir: &Path) -> bool {
-        Path::new(&self.path).starts_with(dir) || self.libraries.iter().any(|l| Path::new(l).starts_with(dir))
+        Path::new(&self.path).starts_with(dir)
+            || self.libraries.iter().any(|l| Path::new(l).starts_with(dir))
     }
 
     /// Whether the program is this phone's to run, by the installed
     /// system's own properties.
     pub fn runs_on(&self, props: &HashMap<String, String>) -> bool {
-        self.when.as_ref().is_none_or(|p| props.get(&p.property) == Some(&p.value))
+        self.when
+            .as_ref()
+            .is_none_or(|p| props.get(&p.property) == Some(&p.value))
     }
 }
 
@@ -533,10 +561,11 @@ fn default_module_sources() -> Vec<String> {
     vec!["vendor_boot".into(), "vendor_dlkm".into(), "vendor".into()]
 }
 
-/// The phone a device configuration is for, read on its own: the
+/// The names the phone a device configuration is for answers to, read on
+/// its own: the codename, and the names its own builds give it. The
 /// configuration a newer build of Skyward carries may hold what this build
 /// does not read.
-pub fn codename(text: &str) -> Result<String> {
+pub fn names(text: &str) -> Result<Vec<String>> {
     #[derive(Deserialize)]
     struct Named {
         device: NamedDevice,
@@ -544,35 +573,68 @@ pub fn codename(text: &str) -> Result<String> {
     #[derive(Deserialize)]
     struct NamedDevice {
         codename: String,
+        #[serde(default)]
+        aliases: Vec<String>,
     }
     let named: Named = toml::from_str(text).context("parse device config")?;
-    Ok(named.device.codename)
+    Ok(std::iter::once(named.device.codename)
+        .chain(named.device.aliases)
+        .collect())
+}
+
+/// The phone a device configuration is for, by its codename, read on its
+/// own.
+pub fn codename(text: &str) -> Result<String> {
+    names(text).map(|mut names| names.remove(0))
 }
 
 impl DeviceConfig {
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
         let p = path.as_ref();
-        let text = std::fs::read_to_string(p)
-            .with_context(|| format!("read config {}", p.display()))?;
+        let text =
+            std::fs::read_to_string(p).with_context(|| format!("read config {}", p.display()))?;
         Self::parse(&text)
     }
 
     pub fn parse(text: &str) -> Result<Self> {
         let cfg: DeviceConfig = toml::from_str(text).context("parse device config")?;
+        for name in &cfg.device.aliases {
+            // A package names the phones it is for with `|` between them,
+            // so a name of its own cannot hold one.
+            ensure!(
+                !name.is_empty()
+                    && !name.contains(char::is_whitespace)
+                    && !name.contains('|')
+                    && !name.contains('/'),
+                "[device] aliases: {name:?} is not a name a package may give the phone"
+            );
+        }
         for log in &cfg.wipe.logs {
             let path = Path::new(log);
-            let plain = path.components().all(|c| matches!(c, std::path::Component::RootDir | std::path::Component::Normal(_)));
+            let plain = path.components().all(|c| {
+                matches!(
+                    c,
+                    std::path::Component::RootDir | std::path::Component::Normal(_)
+                )
+            });
             ensure!(
-                path.is_absolute() && plain && path.starts_with(DATA) && path != Path::new(DATA),
+                // Device paths have an Android root, not a Windows drive prefix.
+                path.has_root() && plain && path.starts_with(DATA) && path != Path::new(DATA),
                 "[wipe] logs: {log} is not a folder inside {DATA}"
             );
         }
         for name in &cfg.backup.efs {
-            ensure!(!name.is_empty() && !name.contains('/'), "[backup] efs: {name} is not a partition's name");
+            ensure!(
+                !name.is_empty() && !name.contains('/'),
+                "[backup] efs: {name} is not a partition's name"
+            );
         }
         if let Some(firmware) = &cfg.firmware {
             let name = &firmware.partition;
-            ensure!(!name.is_empty() && !name.contains('/'), "[firmware] partition: {name} is not a partition's name");
+            ensure!(
+                !name.is_empty() && !name.contains('/'),
+                "[firmware] partition: {name} is not a partition's name"
+            );
             for name in &firmware.remoteprocs {
                 ensure!(
                     !name.is_empty() && !name.contains(char::is_whitespace) && !name.contains('/'),
@@ -581,7 +643,10 @@ impl DeviceConfig {
             }
         }
         for name in &cfg.partitions.mounted {
-            ensure!(!name.is_empty() && !name.contains('/'), "[partitions] mounted: {name} is not a partition's name");
+            ensure!(
+                !name.is_empty() && !name.contains('/'),
+                "[partitions] mounted: {name} is not a partition's name"
+            );
         }
         if let Some(name) = &cfg.recovery.supervisor {
             ensure!(
@@ -590,7 +655,9 @@ impl DeviceConfig {
             );
         }
         for s in cfg.services.iter().filter(|s| s.oneshot) {
-            let waits = s.ready_property.is_some() || s.ready_service.is_some() || s.ready_hardware_service.is_some();
+            let waits = s.ready_property.is_some()
+                || s.ready_service.is_some()
+                || s.ready_hardware_service.is_some();
             ensure!(
                 !waits && s.registers.is_empty(),
                 "[[service]] {}: a program run once is ready when it ends, and registers nothing",
@@ -598,23 +665,46 @@ impl DeviceConfig {
             );
         }
         for s in &cfg.services {
-            ensure!(s.user.is_none() || !s.groups.is_empty(), "[[service]] {}: a program given a user is given its group too", s.path);
+            ensure!(
+                s.user.is_none() || !s.groups.is_empty(),
+                "[[service]] {}: a program given a user is given its group too",
+                s.path
+            );
             for name in s.user.iter().chain(&s.groups) {
-                ensure!(!name.is_empty() && !name.contains(char::is_whitespace), "[[service]] {}: {name:?} is not an account's name", s.path);
+                ensure!(
+                    !name.is_empty() && !name.contains(char::is_whitespace),
+                    "[[service]] {}: {name:?} is not an account's name",
+                    s.path
+                );
             }
             for name in &s.capabilities {
-                ensure!(capability(name).is_some(), "[[service]] {}: {name} is not a capability init knows", s.path);
+                ensure!(
+                    capability(name).is_some(),
+                    "[[service]] {}: {name} is not a capability init knows",
+                    s.path
+                );
             }
         }
         for folder in &cfg.backup.data_skipped {
             let path = Path::new(folder);
-            let plain = path.components().all(|c| matches!(c, std::path::Component::Normal(_)));
-            ensure!(plain && !folder.is_empty(), "[backup] data_skipped: {folder} is not a path from the top of {DATA}");
+            let plain = path
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)));
+            ensure!(
+                plain && !folder.is_empty(),
+                "[backup] data_skipped: {folder} is not a path from the top of {DATA}"
+            );
         }
         if let Some(haptics) = &cfg.haptics {
             let file = &haptics.resonance;
-            ensure!(Path::new(file).is_absolute(), "[haptics] resonance: {file} is not an absolute path");
-            let Strength { lightest, strongest } = haptics.strength;
+            ensure!(
+                Path::new(file).has_root(),
+                "[haptics] resonance: {file} is not an absolute path"
+            );
+            let Strength {
+                lightest,
+                strongest,
+            } = haptics.strength;
             ensure!(
                 0.0 < lightest && lightest < strongest && strongest <= 1.0,
                 "[haptics] strength: {lightest} and {strongest} are not shares rising from above 0 to at most 1"
@@ -623,53 +713,108 @@ impl DeviceConfig {
         if let Some(logd) = &cfg.logd {
             for library in &logd.libraries {
                 let path = Path::new(library);
-                let plain = path.components().all(|c| matches!(c, std::path::Component::RootDir | std::path::Component::Normal(_)));
-                ensure!(path.is_absolute() && plain && path.file_name().is_some(), "[logd] libraries: {library} is not an absolute path to a file");
+                let plain = path.components().all(|c| {
+                    matches!(
+                        c,
+                        std::path::Component::RootDir | std::path::Component::Normal(_)
+                    )
+                });
+                ensure!(
+                    path.has_root() && plain && path.file_name().is_some(),
+                    "[logd] libraries: {library} is not an absolute path to a file"
+                );
             }
         }
         for owners in &cfg.owners {
             for name in [&owners.user, &owners.group] {
-                ensure!(!name.is_empty() && !name.contains(char::is_whitespace), "[[owners]] {name:?} is not an account's name");
+                ensure!(
+                    !name.is_empty() && !name.contains(char::is_whitespace),
+                    "[[owners]] {name:?} is not an account's name"
+                );
             }
-            ensure!(owners.mode <= 0o7777, "[[owners]] mode {:o} is not a file's mode", owners.mode);
-            ensure!(!owners.paths.is_empty(), "[[owners]] for {}:{} names no file", owners.user, owners.group);
+            ensure!(
+                owners.mode <= 0o7777,
+                "[[owners]] mode {:o} is not a file's mode",
+                owners.mode
+            );
+            ensure!(
+                !owners.paths.is_empty(),
+                "[[owners]] for {}:{} names no file",
+                owners.user,
+                owners.group
+            );
             for file in &owners.paths {
                 let path = Path::new(file);
-                let plain = path.components().all(|c| matches!(c, std::path::Component::RootDir | std::path::Component::Normal(_)));
-                ensure!(path.is_absolute() && plain && path.file_name().is_some(), "[[owners]] paths: {file} is not an absolute path to a file");
+                let plain = path.components().all(|c| {
+                    matches!(
+                        c,
+                        std::path::Component::RootDir | std::path::Component::Normal(_)
+                    )
+                });
+                ensure!(
+                    path.has_root() && plain && path.file_name().is_some(),
+                    "[[owners]] paths: {file} is not an absolute path to a file"
+                );
             }
         }
         if let Some(stock) = &cfg.stock {
             let name = stock.package.rsplit('/').next().unwrap_or_default();
             ensure!(
-                stock.package.starts_with("https://") && name.ends_with(".zip") && name.contains(&stock.version) && !stock.version.is_empty(),
+                stock.package.starts_with("https://")
+                    && name.ends_with(".zip")
+                    && name.contains(&stock.version)
+                    && !stock.version.is_empty(),
                 "[stock] package: {} is not an HTTPS address of the full package of {}",
                 stock.package,
                 stock.version
             );
             ensure!(
-                stock.recovery.len() == 64 && stock.recovery.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                stock.recovery.len() == 64
+                    && stock
+                        .recovery
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
                 "[stock] recovery: {} is not a SHA-256 in lowercase hex",
                 stock.recovery
             );
         }
         if let Some(wlan) = &cfg.wlan {
-            ensure!(wlan.probe.starts_with("http://"), "[wlan] probe: {} is not a plain HTTP address", wlan.probe);
+            ensure!(
+                wlan.probe.starts_with("http://"),
+                "[wlan] probe: {} is not a plain HTTP address",
+                wlan.probe
+            );
             for file in &wlan.firmware {
                 let name = Path::new(&file.name);
-                let plain = name.components().all(|c| matches!(c, std::path::Component::Normal(_)));
-                ensure!(plain && !file.name.is_empty(), "[wlan] firmware: {} is not a name from the top of the loader's folders", file.name);
+                let plain = name
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)));
+                ensure!(
+                    plain && !file.name.is_empty(),
+                    "[wlan] firmware: {} is not a name from the top of the loader's folders",
+                    file.name
+                );
                 let path = Path::new(&file.path);
                 match &file.partition {
                     Some(partition) => {
-                        let plain = path.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+                        let plain = path
+                            .components()
+                            .all(|c| matches!(c, std::path::Component::Normal(_)));
                         ensure!(
                             !partition.is_empty() && !partition.contains('/'),
                             "[wlan] firmware: {partition} is not a partition's name"
                         );
-                        ensure!(plain && !file.path.is_empty(), "[wlan] firmware: {} is not a path from the top of {partition}", file.path);
+                        ensure!(
+                            plain && !file.path.is_empty(),
+                            "[wlan] firmware: {} is not a path from the top of {partition}",
+                            file.path
+                        );
                     }
-                    None => ensure!(path.is_absolute(), "[wlan] firmware: {} is not an absolute path", file.path),
+                    None => ensure!(
+                        path.has_root(),
+                        "[wlan] firmware: {} is not an absolute path",
+                        file.path
+                    ),
                 }
             }
         }
@@ -697,15 +842,30 @@ mod tests {
         assert_eq!(cfg.device.os_version_prop, "ro.build.display.id");
         assert_eq!(cfg.modules.sources, default_module_sources());
         assert!(cfg.modules.load.is_empty());
-        assert_eq!((cfg.firmware, cfg.wlan, cfg.update), (None, None, None), "a phone may have none of them");
-        assert_eq!(cfg.logd, None, "a recovery's own logd usually has all it needs");
+        assert_eq!(
+            (cfg.firmware, cfg.wlan, cfg.update),
+            (None, None, None),
+            "a phone may have none of them"
+        );
+        assert_eq!(
+            cfg.logd, None,
+            "a recovery's own logd usually has all it needs"
+        );
     }
 
     #[test]
     fn nezha_gives_its_logd_the_libraries_its_recovery_leaves_out() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/nezha.toml")).unwrap();
-        let logd = cfg.logd.expect("the 17 Ultra's recovery leaves out what its logd loads");
-        assert_eq!(logd.libraries, ["/mnt/system/system/lib64/libsysutils.so", "/mnt/system/system/lib64/libcap.so"]);
+        let logd = cfg
+            .logd
+            .expect("the 17 Ultra's recovery leaves out what its logd loads");
+        assert_eq!(
+            logd.libraries,
+            [
+                "/mnt/system/system/lib64/libsysutils.so",
+                "/mnt/system/system/lib64/libcap.so"
+            ]
+        );
         let ishtar = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap();
         assert_eq!(ishtar.logd, None, "the 13 Ultra's recovery carries both");
     }
@@ -714,38 +874,85 @@ mod tests {
     fn ishtar_clicks_with_a_waveform_its_driver_keeps() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap();
         let haptics = cfg.haptics.expect("the 13 Ultra has a motor");
-        assert_eq!((haptics.click, haptics.resonance.as_str()), (Some(0), "/sys/class/qcom-haptics/lra_frequency_hz"));
-        assert_eq!(haptics.strength, Strength { lightest: 0.5, strongest: 1.0 });
-        assert!(!haptics.scale_samples, "its strength is the magnitude its driver is given");
+        assert_eq!(
+            (haptics.click, haptics.resonance.as_str()),
+            (Some(0), "/sys/class/qcom-haptics/lra_frequency_hz")
+        );
+        assert_eq!(
+            haptics.strength,
+            Strength {
+                lightest: 0.5,
+                strongest: 1.0
+            }
+        );
+        assert!(
+            !haptics.scale_samples,
+            "its strength is the magnitude its driver is given"
+        );
     }
 
     #[test]
     fn socrates_clicks_with_samples_made_as_strong_as_the_slider_says() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/socrates.toml")).unwrap();
         let haptics = cfg.haptics.expect("the K60 Pro has a motor");
-        assert_eq!((haptics.click, haptics.resonance.as_str()), (None, "/sys/class/qcom-haptics/lra_frequency_hz"));
-        assert_eq!(haptics.strength, Strength { lightest: 0.15, strongest: 1.0 });
-        assert!(haptics.scale_samples, "its driver plays samples at two strengths alone");
+        assert_eq!(
+            (haptics.click, haptics.resonance.as_str()),
+            (None, "/sys/class/qcom-haptics/lra_frequency_hz")
+        );
+        assert_eq!(
+            haptics.strength,
+            Strength {
+                lightest: 0.15,
+                strongest: 1.0
+            }
+        );
+        assert!(
+            haptics.scale_samples,
+            "its driver plays samples at two strengths alone"
+        );
     }
 
     #[test]
     fn a_click_is_kept_or_made_and_its_strengths_rise() {
-        let with = |body: &str| DeviceConfig::parse(&format!("[device]\ncodename = \"x\"\n[haptics]\n{body}\n"));
-        let (strength, resonance) = ("strength = { lightest = 0.25, strongest = 1.0 }", "resonance = \"/sys/class/qcom-haptics/lra_frequency_hz\"");
-        assert!(with(&format!("{resonance}\n{strength}")).is_ok(), "a click made");
-        assert!(with(&format!("click = 0\n{resonance}\n{strength}")).is_ok(), "a click kept");
-        assert!(with(&format!("click = 0\n{strength}")).is_err(), "no motor's resonance to make the ticks at");
-        assert!(with(&format!("resonance = \"sys/f\"\n{strength}")).is_err(), "a file named from nowhere");
+        let with = |body: &str| {
+            DeviceConfig::parse(&format!("[device]\ncodename = \"x\"\n[haptics]\n{body}\n"))
+        };
+        let (strength, resonance) = (
+            "strength = { lightest = 0.25, strongest = 1.0 }",
+            "resonance = \"/sys/class/qcom-haptics/lra_frequency_hz\"",
+        );
+        assert!(
+            with(&format!("{resonance}\n{strength}")).is_ok(),
+            "a click made"
+        );
+        assert!(
+            with(&format!("click = 0\n{resonance}\n{strength}")).is_ok(),
+            "a click kept"
+        );
+        assert!(
+            with(&format!("click = 0\n{strength}")).is_err(),
+            "no motor's resonance to make the ticks at"
+        );
+        assert!(
+            with(&format!("resonance = \"sys/f\"\n{strength}")).is_err(),
+            "a file named from nowhere"
+        );
         assert!(with(resonance).is_err(), "a click without its strengths");
         for (lightest, strongest) in [(0.0, 0.5), (0.5, 0.5), (0.5, 0.25), (0.25, 1.5)] {
-            let s = format!("{resonance}\nstrength = {{ lightest = {lightest:?}, strongest = {strongest:?} }}");
+            let s = format!(
+                "{resonance}\nstrength = {{ lightest = {lightest:?}, strongest = {strongest:?} }}"
+            );
             assert!(with(&s).is_err(), "{lightest} to {strongest} is refused");
         }
     }
 
     #[test]
     fn a_library_for_logd_is_an_absolute_path_to_a_file() {
-        let with = |library: &str| DeviceConfig::parse(&format!("[device]\ncodename = \"x\"\n[logd]\nlibraries = [\"{library}\"]\n"));
+        let with = |library: &str| {
+            DeviceConfig::parse(&format!(
+                "[device]\ncodename = \"x\"\n[logd]\nlibraries = [\"{library}\"]\n"
+            ))
+        };
         assert!(with("/mnt/system/system/lib64/libcap.so").is_ok());
         for bad in ["lib64/libcap.so", "/", "/mnt/system/../lib64/libcap.so", ""] {
             assert!(with(bad).is_err(), "{bad} is refused");
@@ -754,16 +961,51 @@ mod tests {
 
     #[test]
     fn files_handed_over_name_their_accounts_a_mode_and_absolute_paths() {
-        let with = |body: &str| DeviceConfig::parse(&format!("[device]\ncodename = \"x\"\n[[owners]]\n{body}\n"));
-        let ok = with("user = \"system\"\ngroup = \"system\"\nmode = 0o664\npaths = [\"/dev/xiaomi-touch\"]").unwrap();
-        assert_eq!(ok.owners, [Owners { user: "system".into(), group: "system".into(), mode: 0o664, paths: vec!["/dev/xiaomi-touch".into()] }]);
-        assert!(with("user = \"system\"\ngroup = \"system\"\nmode = 0o664\npaths = []").is_err(), "no file");
-        assert!(with("user = \"sys tem\"\ngroup = \"system\"\nmode = 0o664\npaths = [\"/dev/a\"]").is_err());
-        assert!(with("user = \"system\"\ngroup = \"system\"\nmode = 0o17777\npaths = [\"/dev/a\"]").is_err(), "not a file's mode");
+        let with = |body: &str| {
+            DeviceConfig::parse(&format!("[device]\ncodename = \"x\"\n[[owners]]\n{body}\n"))
+        };
+        let ok = with(
+            "user = \"system\"\ngroup = \"system\"\nmode = 0o664\npaths = [\"/dev/xiaomi-touch\"]",
+        )
+        .unwrap();
+        assert_eq!(
+            ok.owners,
+            [Owners {
+                user: "system".into(),
+                group: "system".into(),
+                mode: 0o664,
+                paths: vec!["/dev/xiaomi-touch".into()]
+            }]
+        );
+        assert!(
+            with("user = \"system\"\ngroup = \"system\"\nmode = 0o664\npaths = []").is_err(),
+            "no file"
+        );
+        assert!(
+            with("user = \"sys tem\"\ngroup = \"system\"\nmode = 0o664\npaths = [\"/dev/a\"]")
+                .is_err()
+        );
+        assert!(
+            with("user = \"system\"\ngroup = \"system\"\nmode = 0o17777\npaths = [\"/dev/a\"]")
+                .is_err(),
+            "not a file's mode"
+        );
         for bad in ["dev/a", "/", "/sys/../dev/a"] {
-            assert!(with(&format!("user = \"system\"\ngroup = \"system\"\nmode = 0o664\npaths = [\"{bad}\"]")).is_err(), "{bad} is refused");
+            assert!(
+                with(&format!(
+                    "user = \"system\"\ngroup = \"system\"\nmode = 0o664\npaths = [\"{bad}\"]"
+                ))
+                .is_err(),
+                "{bad} is refused"
+            );
         }
-        assert!(DeviceConfig::parse("[device]\ncodename = \"x\"\n").unwrap().owners.is_empty(), "a phone may need none");
+        assert!(
+            DeviceConfig::parse("[device]\ncodename = \"x\"\n")
+                .unwrap()
+                .owners
+                .is_empty(),
+            "a phone may need none"
+        );
     }
 
     #[test]
@@ -779,32 +1021,85 @@ mod tests {
         assert_eq!(cfg.modules.load, ["synaptics_tcm2"]);
         assert_eq!(
             cfg.touch.writes,
-            [Write { path: "/sys/class/touch/touch_dev/enable_touch_raw".into(), value: "0".into() }],
+            [Write {
+                path: "/sys/class/touch/touch_dev/enable_touch_raw".into(),
+                value: "0".into()
+            }],
             "its controller reports positions itself"
         );
-        assert_eq!(cfg.firmware, Some(FirmwarePartition { partition: "modem".into(), remoteprocs: Vec::new() }));
-        assert_eq!(cfg.partitions.mounted, ["persist"], "the secure world keeps its own files there");
-        let [post_boot] = &cfg.services[..] else { panic!("one program: those that use the phone's keys are read from the phone's own partitions") };
+        assert_eq!(
+            cfg.firmware,
+            Some(FirmwarePartition {
+                partition: "modem".into(),
+                remoteprocs: Vec::new()
+            })
+        );
+        assert_eq!(
+            cfg.partitions.mounted,
+            ["persist"],
+            "the secure world keeps its own files there"
+        );
+        let [post_boot] = &cfg.services[..] else {
+            panic!(
+                "one program: those that use the phone's keys are read from the phone's own partitions"
+            )
+        };
         assert_eq!(post_boot.path, "/vendor/bin/sh");
-        assert!(post_boot.oneshot, "the system's own settings for after start are made once");
+        assert!(
+            post_boot.oneshot,
+            "the system's own settings for after start are made once"
+        );
         assert_eq!(post_boot.args, ["/vendor/bin/init.kernel.post_boot.sh"]);
-        assert_eq!(post_boot.libraries, ["/system/lib64", "/vendor/lib64"], "it loads the recovery's own libraries first");
+        assert_eq!(
+            post_boot.libraries,
+            ["/system/lib64", "/vendor/lib64"],
+            "it loads the recovery's own libraries first"
+        );
         let haptics = cfg.haptics.expect("the 17 Ultra has a motor");
-        assert_eq!((haptics.click, haptics.resonance.as_str()), (None, "/sys/class/qcom-haptics/lra_frequency_hz"), "its click is made");
-        assert_eq!(haptics.strength, Strength { lightest: 0.25, strongest: 0.75 }, "past three quarters the motor rattles");
-        assert_eq!(cfg.backup.efs, ["modemst1", "modemst2", "fsg", "fsc", "persist"]);
-        assert!(cfg.backup.data_skipped.contains(&"vendor/goodix".to_string()));
+        assert_eq!(
+            (haptics.click, haptics.resonance.as_str()),
+            (None, "/sys/class/qcom-haptics/lra_frequency_hz"),
+            "its click is made"
+        );
+        assert_eq!(
+            haptics.strength,
+            Strength {
+                lightest: 0.25,
+                strongest: 0.75
+            },
+            "past three quarters the motor rattles"
+        );
+        assert_eq!(
+            cfg.backup.efs,
+            ["modemst1", "modemst2", "fsg", "fsc", "persist"]
+        );
+        assert!(
+            cfg.backup
+                .data_skipped
+                .contains(&"vendor/goodix".to_string())
+        );
         assert!(cfg.wipe.logs.contains(&"/data/vendor/bsplog".to_string()));
     }
 
     #[test]
     fn a_program_runs_only_where_the_property_has_its_value() {
         let base = "[device]\ncodename = \"x\"\n[[service]]\npath = \"/odm/bin/a\"\n";
-        let only = DeviceConfig::parse(&format!("{base}when = {{ property = \"ro.sku\", value = \"p\" }}\n")).unwrap();
+        let only = DeviceConfig::parse(&format!(
+            "{base}when = {{ property = \"ro.sku\", value = \"p\" }}\n"
+        ))
+        .unwrap();
         let always = DeviceConfig::parse(base).unwrap();
-        let props = |v: Option<&str>| -> HashMap<String, String> { v.map(|v| ("ro.sku".to_string(), v.to_string())).into_iter().collect() };
+        let props = |v: Option<&str>| -> HashMap<String, String> {
+            v.map(|v| ("ro.sku".to_string(), v.to_string()))
+                .into_iter()
+                .collect()
+        };
         for (value, runs) in [(Some("p"), true), (Some("q"), false), (None, false)] {
-            assert_eq!(only.services[0].runs_on(&props(value)), runs, "with ro.sku {value:?}");
+            assert_eq!(
+                only.services[0].runs_on(&props(value)),
+                runs,
+                "with ro.sku {value:?}"
+            );
             assert!(always.services[0].runs_on(&props(value)));
         }
     }
@@ -818,8 +1113,14 @@ mod tests {
         assert!(DeviceConfig::parse(&format!("{base}ready_property = \"vendor.a\"\n")).is_err());
         assert!(DeviceConfig::parse(&format!("{base}ready_service = \"a.IA/default\"\n")).is_err());
         assert!(DeviceConfig::parse(&format!("{base}registers = [\"a.IB/default\"]\n")).is_err());
-        let kept = DeviceConfig::parse("[device]\ncodename = \"x\"\n[[service]]\npath = \"/vendor/bin/a\"\n").unwrap();
-        assert!(!kept.services[0].oneshot && kept.services[0].args.is_empty(), "a program is kept running unless it says otherwise");
+        let kept = DeviceConfig::parse(
+            "[device]\ncodename = \"x\"\n[[service]]\npath = \"/vendor/bin/a\"\n",
+        )
+        .unwrap();
+        assert!(
+            !kept.services[0].oneshot && kept.services[0].args.is_empty(),
+            "a program is kept running unless it says otherwise"
+        );
     }
 
     #[test]
@@ -827,15 +1128,47 @@ mod tests {
         let base = "[device]\ncodename = \"x\"\n[[service]]\npath = \"/odm/bin/a\"\n";
         let root = DeviceConfig::parse(base).unwrap();
         let s = &root.services[0];
-        assert_eq!((s.user.as_ref(), s.groups.len(), s.capabilities.len()), (None, 0, 0), "root, as init runs one that names no user");
+        assert_eq!(
+            (s.user.as_ref(), s.groups.len(), s.capabilities.len()),
+            (None, 0, 0),
+            "root, as init runs one that names no user"
+        );
         let named = DeviceConfig::parse(&format!("{base}user = \"system\"\ngroups = [\"system\", \"drmrpc\"]\ncapabilities = [\"WAKE_ALARM\"]\n")).unwrap();
         let s = &named.services[0];
-        assert_eq!((s.user.as_deref(), &s.groups[..], &s.capabilities[..]), (Some("system"), &["system".to_string(), "drmrpc".to_string()][..], &["WAKE_ALARM".to_string()][..]));
-        assert!(DeviceConfig::parse(&format!("{base}user = \"system\"\n")).is_err(), "a user without its group");
-        assert!(DeviceConfig::parse(&format!("{base}user = \"system\"\ngroups = [\"system\"]\ncapabilities = [\"WAKE\"]\n")).is_err(), "no such capability");
-        assert!(DeviceConfig::parse(&format!("{base}user = \"sys tem\"\ngroups = [\"system\"]\n")).is_err());
         assert_eq!(
-            [capability("CHOWN"), capability("SETPCAP"), capability("WAKE_ALARM"), capability("BLOCK_SUSPEND"), capability("CHECKPOINT_RESTORE"), capability("CAP_CHOWN")],
+            (s.user.as_deref(), &s.groups[..], &s.capabilities[..]),
+            (
+                Some("system"),
+                &["system".to_string(), "drmrpc".to_string()][..],
+                &["WAKE_ALARM".to_string()][..]
+            )
+        );
+        assert!(
+            DeviceConfig::parse(&format!("{base}user = \"system\"\n")).is_err(),
+            "a user without its group"
+        );
+        assert!(
+            DeviceConfig::parse(&format!(
+                "{base}user = \"system\"\ngroups = [\"system\"]\ncapabilities = [\"WAKE\"]\n"
+            ))
+            .is_err(),
+            "no such capability"
+        );
+        assert!(
+            DeviceConfig::parse(&format!(
+                "{base}user = \"sys tem\"\ngroups = [\"system\"]\n"
+            ))
+            .is_err()
+        );
+        assert_eq!(
+            [
+                capability("CHOWN"),
+                capability("SETPCAP"),
+                capability("WAKE_ALARM"),
+                capability("BLOCK_SUSPEND"),
+                capability("CHECKPOINT_RESTORE"),
+                capability("CAP_CHOWN")
+            ],
             [Some(0), Some(8), Some(35), Some(36), Some(40), None],
             "numbered as the kernel numbers them, named as init names them"
         );
@@ -846,44 +1179,136 @@ mod tests {
         let nezha = DeviceConfig::parse(include_str!("../../../devices/nezha.toml")).unwrap();
         let ishtar = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap();
         for s in nezha.services.iter().chain(&ishtar.services) {
-            assert!(s.user.is_some(), "{} names the user its init script does", s.path);
+            assert!(
+                s.user.is_some(),
+                "{} names the user its init script does",
+                s.path
+            );
         }
-        let find = |cfg: &DeviceConfig, path: &str| cfg.services.iter().find(|s| s.path == path).cloned().expect("listed");
+        let find = |cfg: &DeviceConfig, path: &str| {
+            cfg.services
+                .iter()
+                .find(|s| s.path == path)
+                .cloned()
+                .expect("listed")
+        };
         let post_boot = find(&nezha, "/vendor/bin/sh");
-        assert_eq!((post_boot.user.as_deref(), &post_boot.groups[..]), (Some("root"), &["root", "system", "wakelock", "graphics"].map(str::to_string)[..]));
+        assert_eq!(
+            (post_boot.user.as_deref(), &post_boot.groups[..]),
+            (
+                Some("root"),
+                &["root", "system", "wakelock", "graphics"].map(str::to_string)[..]
+            )
+        );
         let touch = find(&ishtar, "/odm/bin/touch_report");
-        assert_eq!((touch.user.as_deref(), &touch.capabilities[..]), (Some("system"), &["SYS_NICE".to_string()][..]));
+        assert_eq!(
+            (touch.user.as_deref(), &touch.capabilities[..]),
+            (Some("system"), &["SYS_NICE".to_string()][..])
+        );
     }
 
     #[test]
     fn each_phone_names_the_stock_build_its_recovery_is_made_on() {
         for (text, version) in [
-            (include_str!("../../../devices/nezha.toml"), "OS4.0.4.0.XPACNXM"),
-            (include_str!("../../../devices/ishtar.toml"), "OS3.0.308.0.WMACNXM"),
-            (include_str!("../../../devices/pudding.toml"), "OS4.0.4.0.XPCCNXM"),
-            (include_str!("../../../devices/pandora.toml"), "OS4.0.4.0.XBLCNXM"),
-            (include_str!("../../../devices/popsicle.toml"), "OS4.0.4.0.XPBCNXM"),
-            (include_str!("../../../devices/myron.toml"), "OS4.0.4.0.XPMCNXM"),
-            (include_str!("../../../devices/songyuan.toml"), "OS4.0.4.0.XGNCNXM"),
-            (include_str!("../../../devices/athens.toml"), "OS4.0.4.0.XPICNXM"),
-            (include_str!("../../../devices/fuxi.toml"), "OS3.0.309.0.WMCCNXM"),
-            (include_str!("../../../devices/nuwa.toml"), "OS3.0.312.0.WMBCNXM"),
-            (include_str!("../../../devices/socrates.toml"), "OS3.0.304.0.WMKCNXM"),
-            (include_str!("../../../devices/houji.toml"), "OS3.0.307.0.WNCCNXM"),
-            (include_str!("../../../devices/shennong.toml"), "OS3.0.309.0.WNBCNXM"),
-            (include_str!("../../../devices/aurora.toml"), "OS3.0.308.0.WNACNXM"),
-            (include_str!("../../../devices/dada.toml"), "OS3.0.307.0.WOCCNXM"),
-            (include_str!("../../../devices/haotian.toml"), "OS3.0.309.0.WOBCNXM"),
-            (include_str!("../../../devices/xuanyuan.toml"), "OS3.0.314.0.WOACNXM"),
-            (include_str!("../../../devices/byron.toml"), "OS3.0.310.0.WAFCNXM"),
-            (include_str!("../../../devices/zorn.toml"), "OS3.0.309.0.WOKCNXM"),
-            (include_str!("../../../devices/miro.toml"), "OS3.0.305.0.WOMCNXM"),
-            (include_str!("../../../devices/annibale.toml"), "OS3.0.307.0.WPKCNXM"),
-            (include_str!("../../../devices/warsaw.toml"), "OS3.0.309.0.WHPCNXM"),
+            (
+                include_str!("../../../devices/nezha.toml"),
+                "OS4.0.4.0.XPACNXM",
+            ),
+            (
+                include_str!("../../../devices/ishtar.toml"),
+                "OS3.0.308.0.WMACNXM",
+            ),
+            (
+                include_str!("../../../devices/pudding.toml"),
+                "OS4.0.4.0.XPCCNXM",
+            ),
+            (
+                include_str!("../../../devices/pandora.toml"),
+                "OS4.0.4.0.XBLCNXM",
+            ),
+            (
+                include_str!("../../../devices/popsicle.toml"),
+                "OS4.0.4.0.XPBCNXM",
+            ),
+            (
+                include_str!("../../../devices/myron.toml"),
+                "OS4.0.4.0.XPMCNXM",
+            ),
+            (
+                include_str!("../../../devices/songyuan.toml"),
+                "OS4.0.4.0.XGNCNXM",
+            ),
+            (
+                include_str!("../../../devices/athens.toml"),
+                "OS4.0.4.0.XPICNXM",
+            ),
+            (
+                include_str!("../../../devices/fuxi.toml"),
+                "OS3.0.309.0.WMCCNXM",
+            ),
+            (
+                include_str!("../../../devices/nuwa.toml"),
+                "OS3.0.312.0.WMBCNXM",
+            ),
+            (
+                include_str!("../../../devices/socrates.toml"),
+                "OS3.0.304.0.WMKCNXM",
+            ),
+            (
+                include_str!("../../../devices/houji.toml"),
+                "OS3.0.307.0.WNCCNXM",
+            ),
+            (
+                include_str!("../../../devices/shennong.toml"),
+                "OS3.0.309.0.WNBCNXM",
+            ),
+            (
+                include_str!("../../../devices/aurora.toml"),
+                "OS3.0.308.0.WNACNXM",
+            ),
+            (
+                include_str!("../../../devices/dada.toml"),
+                "OS3.0.307.0.WOCCNXM",
+            ),
+            (
+                include_str!("../../../devices/haotian.toml"),
+                "OS3.0.309.0.WOBCNXM",
+            ),
+            (
+                include_str!("../../../devices/xuanyuan.toml"),
+                "OS3.0.314.0.WOACNXM",
+            ),
+            (
+                include_str!("../../../devices/byron.toml"),
+                "OS3.0.310.0.WAFCNXM",
+            ),
+            (
+                include_str!("../../../devices/zorn.toml"),
+                "OS3.0.309.0.WOKCNXM",
+            ),
+            (
+                include_str!("../../../devices/miro.toml"),
+                "OS3.0.305.0.WOMCNXM",
+            ),
+            (
+                include_str!("../../../devices/annibale.toml"),
+                "OS3.0.307.0.WPKCNXM",
+            ),
+            (
+                include_str!("../../../devices/warsaw.toml"),
+                "OS3.0.309.0.WHPCNXM",
+            ),
         ] {
-            let stock = DeviceConfig::parse(text).unwrap().stock.expect("a stock build to build on");
+            let stock = DeviceConfig::parse(text)
+                .unwrap()
+                .stock
+                .expect("a stock build to build on");
             assert_eq!(stock.version, version);
-            assert!(stock.package.ends_with(".zip") && stock.package.contains(&format!("/{version}/")), "{}", stock.package);
+            assert!(
+                stock.package.ends_with(".zip") && stock.package.contains(&format!("/{version}/")),
+                "{}",
+                stock.package
+            );
         }
     }
 
@@ -892,13 +1317,30 @@ mod tests {
         let ok = "[device]\ncodename = \"x\"\n[stock]\nversion = \"OS1.0.1.0.XXXCNXM\"\npackage = \"https://d.example/OS1.0.1.0.XXXCNXM/x-ota_full-OS1.0.1.0.XXXCNXM-user-16.0-0123456789.zip\"\n";
         let hash = "faa425b10231a0cfe2d74ff34f344f032ee2d891ea5e9420bf4e67cd86d622a7";
         assert!(DeviceConfig::parse(&format!("{ok}recovery = \"{hash}\"\n")).is_ok());
-        assert!(DeviceConfig::parse(&format!("{ok}recovery = \"{}\"\n", hash.to_uppercase())).is_err(), "in lowercase");
-        assert!(DeviceConfig::parse(&format!("{ok}recovery = \"{}\"\n", &hash[1..])).is_err(), "too short");
+        assert!(
+            DeviceConfig::parse(&format!("{ok}recovery = \"{}\"\n", hash.to_uppercase())).is_err(),
+            "in lowercase"
+        );
+        assert!(
+            DeviceConfig::parse(&format!("{ok}recovery = \"{}\"\n", &hash[1..])).is_err(),
+            "too short"
+        );
         let plain = ok.replace("https://", "http://");
-        assert!(DeviceConfig::parse(&format!("{plain}recovery = \"{hash}\"\n")).is_err(), "over plain HTTP");
+        assert!(
+            DeviceConfig::parse(&format!("{plain}recovery = \"{hash}\"\n")).is_err(),
+            "over plain HTTP"
+        );
         let other = ok.replace("version = \"OS1.0.1.0", "version = \"OS1.0.2.0");
-        assert!(DeviceConfig::parse(&format!("{other}recovery = \"{hash}\"\n")).is_err(), "the package of another build");
-        assert_eq!(DeviceConfig::parse("[device]\ncodename = \"x\"\n").unwrap().stock, None);
+        assert!(
+            DeviceConfig::parse(&format!("{other}recovery = \"{hash}\"\n")).is_err(),
+            "the package of another build"
+        );
+        assert_eq!(
+            DeviceConfig::parse("[device]\ncodename = \"x\"\n")
+                .unwrap()
+                .stock,
+            None
+        );
     }
 
     #[test]
@@ -907,11 +1349,23 @@ mod tests {
         assert!(DeviceConfig::parse(&format!("{base}partition = \"modem\"\n")).is_ok());
         assert!(DeviceConfig::parse(&format!("{base}partition = \"by-name/modem\"\n")).is_err());
         assert!(DeviceConfig::parse(&format!("{base}partition = \"\"\n")).is_err());
-        let started = DeviceConfig::parse(&format!("{base}partition = \"modem\"\nremoteprocs = [\"adsp\"]\n")).unwrap();
-        assert_eq!(started.firmware.expect("the firmware partition").remoteprocs, ["adsp"]);
+        let started = DeviceConfig::parse(&format!(
+            "{base}partition = \"modem\"\nremoteprocs = [\"adsp\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            started
+                .firmware
+                .expect("the firmware partition")
+                .remoteprocs,
+            ["adsp"]
+        );
         for bad in ["", "ad sp", "adsp/x"] {
             assert!(
-                DeviceConfig::parse(&format!("{base}partition = \"modem\"\nremoteprocs = [\"{bad}\"]\n")).is_err(),
+                DeviceConfig::parse(&format!(
+                    "{base}partition = \"modem\"\nremoteprocs = [\"{bad}\"]\n"
+                ))
+                .is_err(),
                 "{bad:?} is not a processor's name"
             );
         }
@@ -919,61 +1373,173 @@ mod tests {
 
     #[test]
     fn a_partition_mounted_as_the_phone_mounts_it_is_named_plainly() {
-        let with = |name: &str| DeviceConfig::parse(&format!("[device]\ncodename = \"x\"\n[partitions]\nmounted = [\"{name}\"]\n"));
+        let with = |name: &str| {
+            DeviceConfig::parse(&format!(
+                "[device]\ncodename = \"x\"\n[partitions]\nmounted = [\"{name}\"]\n"
+            ))
+        };
         assert_eq!(with("persist").unwrap().partitions.mounted, ["persist"]);
         assert!(with("by-name/persist").is_err());
         assert!(with("").is_err());
-        assert!(DeviceConfig::parse("[device]\ncodename = \"x\"\n").unwrap().partitions.mounted.is_empty(), "a phone may need none");
+        assert!(
+            DeviceConfig::parse("[device]\ncodename = \"x\"\n")
+                .unwrap()
+                .partitions
+                .mounted
+                .is_empty(),
+            "a phone may need none"
+        );
     }
 
     #[test]
     fn parses_ishtar() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap();
         assert_eq!(cfg.device.codename, "ishtar");
-        assert_eq!((cfg.display.width, cfg.display.height, cfg.display.density), (1440, 3200, 560));
+        assert_eq!(
+            (cfg.display.width, cfg.display.height, cfg.display.density),
+            (1440, 3200, 560)
+        );
         assert_eq!(cfg.modules.load, ["fts_touch_spi"]);
         assert!(cfg.touch.writes.is_empty(), "its own touch processing runs");
-        let [touch_owners] = &cfg.owners[..] else { panic!("one run of the touch layer's files") };
-        assert_eq!((touch_owners.user.as_str(), touch_owners.group.as_str(), touch_owners.mode), ("system", "system", 0o664));
+        let [touch_owners] = &cfg.owners[..] else {
+            panic!("one run of the touch layer's files")
+        };
+        assert_eq!(
+            (
+                touch_owners.user.as_str(),
+                touch_owners.group.as_str(),
+                touch_owners.mode
+            ),
+            ("system", "system", 0o664)
+        );
         assert!(
             touch_owners.paths.iter().any(|p| p == "/dev/xiaomi-touch"),
             "the touch processing, run as system, opens the touch layer's node"
         );
-        assert!(cfg.firmware.is_none(), "its recovery mounts the modem partition itself");
+        assert!(
+            cfg.firmware.is_none(),
+            "its recovery mounts the modem partition itself"
+        );
         let paths: Vec<&str> = cfg.services.iter().map(|s| s.path.as_str()).collect();
-        assert_eq!(paths, ["/odm/bin/touch_report", "/odm/bin/touchsensor"], "the touch processing: the programs that use the phone's keys are read from the phone's own partitions");
+        assert_eq!(
+            paths,
+            ["/odm/bin/touch_report", "/odm/bin/touchsensor"],
+            "the touch processing: the programs that use the phone's keys are read from the phone's own partitions"
+        );
         assert_eq!(cfg.services[1].libraries, ["/odm/lib64", "/system/lib64"]);
         for s in &cfg.services {
-            assert_eq!((s.ready_property.as_ref(), s.ready_service.as_ref(), s.ready_hardware_service.as_ref()), (None, None, None), "the touch programs are ready as soon as they run");
+            assert_eq!(
+                (
+                    s.ready_property.as_ref(),
+                    s.ready_service.as_ref(),
+                    s.ready_hardware_service.as_ref()
+                ),
+                (None, None, None),
+                "the touch programs are ready as soon as they run"
+            );
         }
-        assert_eq!(cfg.backup.efs, ["modemst1", "modemst2", "fsg", "fsc", "persist"]);
-        assert!(cfg.backup.data_skipped.contains(&"vendor/tzstorage".to_string()));
+        assert_eq!(
+            cfg.backup.efs,
+            ["modemst1", "modemst2", "fsg", "fsc", "persist"]
+        );
+        assert!(
+            cfg.backup
+                .data_skipped
+                .contains(&"vendor/tzstorage".to_string())
+        );
     }
 
     #[test]
     fn the_phone_is_read_from_a_configuration_this_build_cannot_read_whole() {
-        assert_eq!(codename(include_str!("../../../devices/ishtar.toml")).unwrap(), "ishtar");
+        assert_eq!(
+            codename(include_str!("../../../devices/ishtar.toml")).unwrap(),
+            "ishtar"
+        );
         let later = "[device]\ncodename = \"x\"\nab = \"no longer a switch\"\n[display]\nwidth = \"wide\"\n[aurora]\nnew = 1\n";
         assert!(DeviceConfig::parse(later).is_err());
         assert_eq!(codename(later).unwrap(), "x");
-        assert!(codename("[display]\nwidth = 1440\n").is_err(), "a configuration that names no phone");
+        assert_eq!(names(later).unwrap(), ["x"], "no other name is given");
+        assert!(
+            codename("[display]\nwidth = 1440\n").is_err(),
+            "a configuration that names no phone"
+        );
+    }
+
+    #[test]
+    fn a_phone_answers_to_its_codename_and_the_names_its_own_builds_give_it() {
+        let cfg = DeviceConfig::parse(include_str!("../../../devices/hummer.toml")).unwrap();
+        assert_eq!(
+            cfg.device.names().collect::<Vec<_>>(),
+            ["hummer", "OP60EBL1", "ossi"],
+            "the codename first, then the model code and the name its recovery's build gives it"
+        );
+        assert_eq!(
+            names(include_str!("../../../devices/hummer.toml")).unwrap(),
+            ["hummer", "OP60EBL1", "ossi"]
+        );
+        assert_eq!(
+            names("[device]\ncodename = \"y\"\naliases = [\"OP1\"]\n").unwrap(),
+            ["y", "OP1"]
+        );
+        let with = |name: &str| {
+            DeviceConfig::parse(&format!(
+                "[device]\ncodename = \"x\"\naliases = [\"{name}\"]\n"
+            ))
+        };
+        assert!(with("OP60EBL1").is_ok());
+        for bad in ["", "OP 60", "OP|60", "OP/60"] {
+            assert!(
+                with(bad).is_err(),
+                "{bad:?} is not a name a package may give the phone"
+            );
+        }
     }
 
     #[test]
     fn what_a_backup_takes_in_is_named_plainly() {
         let base = "[device]\ncodename = \"x\"\n";
-        assert!(DeviceConfig::parse(&format!("{base}[backup]\nefs = [\"by-name/fsg\"]\n")).is_err());
-        assert!(DeviceConfig::parse(&format!("{base}[backup]\ndata_skipped = [\"/data/vendor\"]\n")).is_err());
-        assert!(DeviceConfig::parse(&format!("{base}[backup]\ndata_skipped = [\"vendor/../system\"]\n")).is_err());
-        assert!(DeviceConfig::parse(&format!("{base}[backup]\ndata_skipped = [\"vendor_de/*/fpdata\"]\n")).is_ok());
+        assert!(
+            DeviceConfig::parse(&format!("{base}[backup]\nefs = [\"by-name/fsg\"]\n")).is_err()
+        );
+        assert!(
+            DeviceConfig::parse(&format!(
+                "{base}[backup]\ndata_skipped = [\"/data/vendor\"]\n"
+            ))
+            .is_err()
+        );
+        assert!(
+            DeviceConfig::parse(&format!(
+                "{base}[backup]\ndata_skipped = [\"vendor/../system\"]\n"
+            ))
+            .is_err()
+        );
+        assert!(
+            DeviceConfig::parse(&format!(
+                "{base}[backup]\ndata_skipped = [\"vendor_de/*/fpdata\"]\n"
+            ))
+            .is_ok()
+        );
     }
 
     #[test]
     fn the_phones_own_logs_are_folders_inside_the_data_partition() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap();
         assert!(cfg.wipe.logs.contains(&"/data/vendor/diag".to_string()));
-        assert!(DeviceConfig::parse("[device]\ncodename = \"x\"\n").unwrap().wipe.logs.is_empty(), "a phone may have none");
-        for bad in ["/data", "/data/", "/metadata/logs", "data/log", "/data/../system"] {
+        assert!(
+            DeviceConfig::parse("[device]\ncodename = \"x\"\n")
+                .unwrap()
+                .wipe
+                .logs
+                .is_empty(),
+            "a phone may have none"
+        );
+        for bad in [
+            "/data",
+            "/data/",
+            "/metadata/logs",
+            "data/log",
+            "/data/../system",
+        ] {
             let text = format!("[device]\ncodename = \"x\"\n[wipe]\nlogs = [\"{bad}\"]\n");
             assert!(DeviceConfig::parse(&text).is_err(), "{bad} is refused");
         }
@@ -984,35 +1550,83 @@ mod tests {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap();
         let wlan = cfg.wlan.expect("the 13 Ultra's WLAN is described");
         assert_eq!(wlan.modules, ["qca_cld3_kiwi_v2"]);
-        assert_eq!(wlan.writes, [Write { path: "/sys/kernel/cnss/fs_ready".into(), value: "1".into() }]);
+        assert_eq!(
+            wlan.writes,
+            [Write {
+                path: "/sys/kernel/cnss/fs_ready".into(),
+                value: "1".into()
+            }]
+        );
         assert_eq!(wlan.firmware[0].partition, None);
         assert_eq!(wlan.firmware[1].partition.as_deref(), Some("persist"));
         assert_eq!(wlan.firmware[1].path, "kiwi_v2/wlan_mac.bin");
         assert_eq!(wlan.interface, "wlan0");
-        assert_eq!(wlan.service, "android.hardware.wifi.supplicant.ISupplicant/default");
+        assert_eq!(
+            wlan.service,
+            "android.hardware.wifi.supplicant.ISupplicant/default"
+        );
         assert_eq!(wlan.probe, "http://connect.rom.miui.com/generate_204");
-        assert_eq!(cfg.update.expect("its update server is known").server, "https://update.miui.com/updates/miotaV3.php");
+        assert_eq!(
+            cfg.update.expect("its update server is known").server,
+            "https://update.miui.com/updates/miotaV3.php"
+        );
     }
 
     #[test]
     fn nezha_brings_its_wlan_up_from_its_own_partitions() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/nezha.toml")).unwrap();
-        assert!(cfg.modules.sources.iter().any(|s| s == "system_dlkm"), "the kernel's own modules are a source");
+        assert!(
+            cfg.modules.sources.iter().any(|s| s == "system_dlkm"),
+            "the kernel's own modules are a source"
+        );
         let wlan = cfg.wlan.expect("the 17 Ultra's WLAN is described");
         assert_eq!(wlan.modules, ["rfkill", "qca_cld3_peach_v2"]);
-        assert_eq!(wlan.writes, [Write { path: "/sys/kernel/cnss/fs_ready".into(), value: "1".into() }]);
-        assert!(wlan.firmware.is_empty(), "the vendor's own links reach its settings and persist's MAC address");
-        assert_eq!(wlan.libraries, ["/system/lib64", "/vendor/lib64"], "the recovery's own libraries come first");
-        assert_eq!(wlan.probe, "http://connect.rom.miui.com/generate_204", "as the stock system asks it");
-        assert_eq!(cfg.update.expect("its update server is known").server, "https://update.miui.com/updates/miotaV3.php");
+        assert_eq!(
+            wlan.writes,
+            [Write {
+                path: "/sys/kernel/cnss/fs_ready".into(),
+                value: "1".into()
+            }]
+        );
+        assert!(
+            wlan.firmware.is_empty(),
+            "the vendor's own links reach its settings and persist's MAC address"
+        );
+        assert_eq!(
+            wlan.libraries,
+            ["/system/lib64", "/vendor/lib64"],
+            "the recovery's own libraries come first"
+        );
+        assert_eq!(
+            wlan.probe, "http://connect.rom.miui.com/generate_204",
+            "as the stock system asks it"
+        );
+        assert_eq!(
+            cfg.update.expect("its update server is known").server,
+            "https://update.miui.com/updates/miotaV3.php"
+        );
     }
 
     #[test]
     fn a_wlan_is_probed_over_plain_http() {
         let base = "[device]\ncodename = \"x\"\n[wlan]\nmodules = []\ninterface = \"wlan0\"\nsupplicant = \"/s\"\nservice = \"a/b\"\n";
-        assert!(DeviceConfig::parse(&format!("{base}probe = \"http://connect.rom.miui.com/generate_204\"\n")).is_ok());
-        assert!(DeviceConfig::parse(&format!("{base}probe = \"https://connect.rom.miui.com/generate_204\"\n")).is_err(), "a login cannot answer in its stead");
-        assert!(DeviceConfig::parse(base).is_err(), "a WLAN says how it is probed");
+        assert!(
+            DeviceConfig::parse(&format!(
+                "{base}probe = \"http://connect.rom.miui.com/generate_204\"\n"
+            ))
+            .is_ok()
+        );
+        assert!(
+            DeviceConfig::parse(&format!(
+                "{base}probe = \"https://connect.rom.miui.com/generate_204\"\n"
+            ))
+            .is_err(),
+            "a login cannot answer in its stead"
+        );
+        assert!(
+            DeviceConfig::parse(base).is_err(),
+            "a WLAN says how it is probed"
+        );
     }
 
     #[test]
@@ -1020,14 +1634,26 @@ mod tests {
         let base = "[device]\ncodename = \"x\"\n[wlan]\nmodules = []\ninterface = \"wlan0\"\nsupplicant = \"/s\"\nservice = \"a/b\"\nprobe = \"http://p/\"\n";
         let with = |file: &str| DeviceConfig::parse(&format!("{base}firmware = [{file}]\n"));
         assert!(with("{ name = \"wlan/a.ini\", path = \"/vendor/etc/a.ini\" }").is_ok());
-        assert!(with("{ name = \"wlan/mac.bin\", partition = \"persist\", path = \"kiwi/mac.bin\" }").is_ok());
+        assert!(
+            with("{ name = \"wlan/mac.bin\", partition = \"persist\", path = \"kiwi/mac.bin\" }")
+                .is_ok()
+        );
         assert!(with("{ name = \"/etc/firmware/a.ini\", path = \"/vendor/etc/a.ini\" }").is_err());
         assert!(with("{ name = \"../a.ini\", path = \"/vendor/etc/a.ini\" }").is_err());
         assert!(with("{ name = \"a.ini\", path = \"vendor/etc/a.ini\" }").is_err());
-        assert!(with("{ name = \"mac.bin\", partition = \"persist\", path = \"/kiwi/mac.bin\" }").is_err());
-        assert!(with("{ name = \"mac.bin\", partition = \"by-name/persist\", path = \"mac.bin\" }").is_err());
+        assert!(
+            with("{ name = \"mac.bin\", partition = \"persist\", path = \"/kiwi/mac.bin\" }")
+                .is_err()
+        );
+        assert!(
+            with("{ name = \"mac.bin\", partition = \"by-name/persist\", path = \"mac.bin\" }")
+                .is_err()
+        );
         let file = |file: &str| with(file).unwrap().wlan.unwrap().firmware.remove(0);
-        assert!(!file("{ name = \"wlan/a.ini\", path = \"/vendor/etc/a.ini\" }").optional, "a phone has each file unless it is said it may not");
+        assert!(
+            !file("{ name = \"wlan/a.ini\", path = \"/vendor/etc/a.ini\" }").optional,
+            "a phone has each file unless it is said it may not"
+        );
         assert!(file("{ name = \"wlan/mac.bin\", partition = \"persist\", path = \"kiwi/mac.bin\", optional = true }").optional);
     }
 
@@ -1035,31 +1661,93 @@ mod tests {
     fn hummer_leaves_oppos_own_recovery_out_and_reads_its_motor_by_its_period() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/hummer.toml")).unwrap();
         assert_eq!(cfg.device.codename, "hummer");
-        assert_eq!((cfg.display.width, cfg.display.height, cfg.display.density), (1264, 2780, 560));
+        assert_eq!(
+            (cfg.display.width, cfg.display.height, cfg.display.density),
+            (1264, 2780, 560)
+        );
         assert_eq!(cfg.display.corner_radius, 115);
-        assert_eq!(cfg.modules.load, ["oplus_bsp_synaptics_tcm2", "qcom-hv-haptics", "nxp-nci"], "the last brings the node the secure element service waits for");
-        assert_eq!(cfg.owners.len(), 1, "the NFC controller's node is handed to nfc:nfc as the phone's init hands it");
-        assert_eq!((cfg.owners[0].user.as_str(), cfg.owners[0].group.as_str(), cfg.owners[0].mode), ("nfc", "nfc", 0o660));
-        assert!(cfg.modules.sources.iter().any(|s| s == "system_dlkm"), "rfkill is one of the kernel's own modules");
+        assert_eq!(
+            cfg.modules.load,
+            ["oplus_bsp_synaptics_tcm2", "qcom-hv-haptics", "nxp-nci"],
+            "the last brings the node the secure element service waits for"
+        );
+        assert_eq!(
+            cfg.owners.len(),
+            1,
+            "the NFC controller's node is handed to nfc:nfc as the phone's init hands it"
+        );
+        assert_eq!(
+            (
+                cfg.owners[0].user.as_str(),
+                cfg.owners[0].group.as_str(),
+                cfg.owners[0].mode
+            ),
+            ("nfc", "nfc", 0o660)
+        );
+        assert!(
+            cfg.modules.sources.iter().any(|s| s == "system_dlkm"),
+            "rfkill is one of the kernel's own modules"
+        );
         assert_eq!(cfg.recovery.supervisor.as_deref(), Some("phoenix_recovery"));
-        assert_eq!(cfg.firmware.as_ref().map(|f| f.remoteprocs.as_slice()), Some(&["adsp".to_string()][..]), "the ADSP asks for its firmware before the modem partition is mounted");
+        assert_eq!(
+            cfg.firmware.as_ref().map(|f| f.remoteprocs.as_slice()),
+            Some(&["adsp".to_string()][..]),
+            "the ADSP asks for its firmware before the modem partition is mounted"
+        );
         let wlan = cfg.wlan.expect("the Ace 5 Pro's WLAN is described");
         assert_eq!(wlan.modules, ["rfkill", "qca_cld3_peach_v2"]);
-        assert_eq!(wlan.probe, "http://connectivitycheck.gstatic.cn/generate_204", "as the stock system asks it");
-        assert!(wlan.warm_at_startup, "its firmware takes twenty seconds, which the page is not made to wait through");
+        assert_eq!(
+            wlan.probe, "http://connectivitycheck.gstatic.cn/generate_204",
+            "as the stock system asks it"
+        );
+        assert!(
+            wlan.warm_at_startup,
+            "its firmware takes twenty seconds, which the page is not made to wait through"
+        );
         let haptics = cfg.haptics.expect("the Ace 5 Pro has a motor");
-        assert_eq!(haptics.resonance, "/sys/class/qcom-haptics/t_lra_us", "its hertz file says 0 until the driver has calibrated");
-        assert_eq!(haptics.resonance_unit, Resonance::Microseconds, "5882 of them to a swing");
-        assert_eq!(cfg.backup.efs, ["modemst1", "modemst2", "fsg", "fsc", "persist"], "OPPO names the baseband's two so");
+        assert_eq!(
+            haptics.resonance, "/sys/class/qcom-haptics/t_lra_us",
+            "its hertz file says 0 until the driver has calibrated"
+        );
+        assert_eq!(
+            haptics.resonance_unit,
+            Resonance::Microseconds,
+            "5882 of them to a swing"
+        );
+        assert_eq!(
+            cfg.backup.efs,
+            ["modemst1", "modemst2", "fsg", "fsc", "persist"],
+            "OPPO names the baseband's two so"
+        );
         assert!(cfg.wipe.logs.contains(&"/data/persist_log".to_string()));
-        assert_eq!(cfg.stock, None, "OnePlus publishes no full package at an address the packer can take the partition out of");
+        assert_eq!(
+            cfg.stock, None,
+            "OnePlus publishes no full package at an address the packer can take the partition out of"
+        );
     }
 
     #[test]
     fn a_phones_own_recovery_is_named_plainly_or_not_at_all() {
-        let with = |name: &str| DeviceConfig::parse(&format!("[device]\ncodename = \"x\"\n[recovery]\nsupervisor = \"{name}\"\n"));
-        assert_eq!(with("phoenix_recovery").unwrap().recovery.supervisor.as_deref(), Some("phoenix_recovery"));
-        assert_eq!(DeviceConfig::parse("[device]\ncodename = \"x\"\n").unwrap().recovery.supervisor, None);
+        let with = |name: &str| {
+            DeviceConfig::parse(&format!(
+                "[device]\ncodename = \"x\"\n[recovery]\nsupervisor = \"{name}\"\n"
+            ))
+        };
+        assert_eq!(
+            with("phoenix_recovery")
+                .unwrap()
+                .recovery
+                .supervisor
+                .as_deref(),
+            Some("phoenix_recovery")
+        );
+        assert_eq!(
+            DeviceConfig::parse("[device]\ncodename = \"x\"\n")
+                .unwrap()
+                .recovery
+                .supervisor,
+            None
+        );
         for bad in ["", "phoenix recovery", "phoenix/recovery"] {
             assert!(with(bad).is_err(), "{bad:?} is not a service's name");
         }
@@ -1067,40 +1755,104 @@ mod tests {
 
     #[test]
     fn a_motors_frequency_is_read_the_way_its_driver_writes_it() {
-        let with = |body: &str| DeviceConfig::parse(&format!("[device]\ncodename = \"x\"\n[haptics]\n{body}\n"));
-        let (resonance, strength) = ("resonance = \"/sys/class/qcom-haptics/lra_frequency_hz\"", "strength = { lightest = 0.25, strongest = 1.0 }");
-        let tenths = with(&format!("{resonance}\n{strength}")).unwrap().haptics.expect("a motor");
-        assert_eq!(tenths.resonance_unit, Resonance::TenthsOfHertz, "a driver that says nothing writes tenths");
-        for (unit, expected) in [("hertz", Resonance::Hertz), ("microseconds", Resonance::Microseconds)] {
-            let motor = with(&format!("{resonance}\nresonance_unit = \"{unit}\"\n{strength}")).unwrap().haptics.expect("a motor");
+        let with = |body: &str| {
+            DeviceConfig::parse(&format!("[device]\ncodename = \"x\"\n[haptics]\n{body}\n"))
+        };
+        let (resonance, strength) = (
+            "resonance = \"/sys/class/qcom-haptics/lra_frequency_hz\"",
+            "strength = { lightest = 0.25, strongest = 1.0 }",
+        );
+        let tenths = with(&format!("{resonance}\n{strength}"))
+            .unwrap()
+            .haptics
+            .expect("a motor");
+        assert_eq!(
+            tenths.resonance_unit,
+            Resonance::TenthsOfHertz,
+            "a driver that says nothing writes tenths"
+        );
+        for (unit, expected) in [
+            ("hertz", Resonance::Hertz),
+            ("microseconds", Resonance::Microseconds),
+        ] {
+            let motor = with(&format!(
+                "{resonance}\nresonance_unit = \"{unit}\"\n{strength}"
+            ))
+            .unwrap()
+            .haptics
+            .expect("a motor");
             assert_eq!(motor.resonance_unit, expected);
         }
-        assert!(with(&format!("{resonance}\nresonance_unit = \"beats\"\n{strength}")).is_err(), "a unit the drivers do not write");
+        assert!(
+            with(&format!(
+                "{resonance}\nresonance_unit = \"beats\"\n{strength}"
+            ))
+            .is_err(),
+            "a unit the drivers do not write"
+        );
     }
 
     #[test]
     fn socrates_brings_its_wlan_up_without_a_mac_address_in_persist() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/socrates.toml")).unwrap();
-        let ishtar = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap().wlan.unwrap();
+        let ishtar = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml"))
+            .unwrap()
+            .wlan
+            .unwrap();
         let wlan = cfg.wlan.expect("the K60 Pro's WLAN is described");
-        let [settings, address] = &wlan.firmware[..] else { panic!("its settings and its MAC address") };
-        assert!(!settings.optional, "the driver does not start without its settings");
-        assert_eq!((address.partition.as_deref(), address.path.as_str(), address.optional), (Some("persist"), "kiwi_v2/wlan_mac.bin", true));
-        let required = Wlan { firmware: vec![settings.clone(), Firmware { optional: false, ..address.clone() }], ..wlan.clone() };
+        let [settings, address] = &wlan.firmware[..] else {
+            panic!("its settings and its MAC address")
+        };
+        assert!(
+            !settings.optional,
+            "the driver does not start without its settings"
+        );
+        assert_eq!(
+            (
+                address.partition.as_deref(),
+                address.path.as_str(),
+                address.optional
+            ),
+            (Some("persist"), "kiwi_v2/wlan_mac.bin", true)
+        );
+        let required = Wlan {
+            firmware: vec![
+                settings.clone(),
+                Firmware {
+                    optional: false,
+                    ..address.clone()
+                },
+            ],
+            ..wlan.clone()
+        };
         assert_eq!(required, ishtar, "the 13 Ultra's chip, driven the same");
-        assert_eq!(cfg.update.expect("its update server is known").server, "https://update.miui.com/updates/miotaV3.php");
+        assert_eq!(
+            cfg.update.expect("its update server is known").server,
+            "https://update.miui.com/updates/miotaV3.php"
+        );
     }
 
     #[test]
     fn services_use_the_partitions_they_run_from() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/ishtar.toml")).unwrap();
-        let [report, sensor] = &cfg.services[..] else { panic!("ishtar keeps its two touch programs running") };
+        let [report, sensor] = &cfg.services[..] else {
+            panic!("ishtar keeps its two touch programs running")
+        };
         assert!(report.uses(Path::new("/odm")));
         assert!(sensor.uses(Path::new("/odm")));
-        assert!(!report.uses(Path::new("/odm_dlkm")), "a longer name is another partition");
-        assert!(!sensor.uses(Path::new("/mnt/system")), "its /system/lib64 is the recovery's own");
+        assert!(
+            !report.uses(Path::new("/odm_dlkm")),
+            "a longer name is another partition"
+        );
+        assert!(
+            !sensor.uses(Path::new("/mnt/system")),
+            "its /system/lib64 is the recovery's own"
+        );
         assert!(!report.uses(Path::new("/vendor")));
         let nezha = DeviceConfig::parse(include_str!("../../../devices/nezha.toml")).unwrap();
-        assert!(nezha.services[0].uses(Path::new("/vendor")), "its shell and its libraries are the vendor partition's");
+        assert!(
+            nezha.services[0].uses(Path::new("/vendor")),
+            "its shell and its libraries are the vendor partition's"
+        );
     }
 }

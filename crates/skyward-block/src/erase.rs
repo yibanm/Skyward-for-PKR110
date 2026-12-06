@@ -60,7 +60,7 @@ const BLOCK: u64 = 4096;
 /// case, as Android has a data partition made whose shared storage works
 /// so.
 pub fn make(device: &Path, filesystem: &str, extras: &[String], casefold: bool) -> Result<()> {
-    let (program, mut args) = command(device, filesystem, extras, casefold, page_size())?;
+    let (program, mut args) = command(device, filesystem, extras, casefold, page_size()?)?;
     args.push(tools::path(device)?);
     if let Some(length) = length(extras, || crate::size_bytes(device))? {
         // mke2fs counts it in its blocks, Android's make_f2fs in sectors it
@@ -150,8 +150,15 @@ fn layout(extras: &[String]) -> Result<Option<String>> {
 }
 
 /// The size of the kernel's memory pages.
-fn page_size() -> u64 {
-    unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u64 }
+fn page_size() -> Result<u64> {
+    #[cfg(unix)]
+    {
+        let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        ensure!(size > 0, "cannot determine the recovery kernel page size");
+        Ok(size as u64)
+    }
+    #[cfg(not(unix))]
+    bail!("formatting a recovery filesystem requires a Unix recovery host")
 }
 
 #[cfg(test)]

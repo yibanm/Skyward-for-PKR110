@@ -218,6 +218,8 @@ mod tests {
         assert_eq!((app.screen(), app.deadline(1000)), (Screen::Systems, Some(1000 + TOAST_MS)), "the page stays until they are, and says why");
         app.systems_work_failed("the store's header does not check", 0);
         assert_eq!(app.state.systems_work, None);
+        assert!(app.popup_hits().iter().any(|hit| hit.action == Action::ExportDiagnosticLogs));
+        tap(&mut app, &f, &i, Action::ClosePopup);
         app.set_systems(Ok(Overview { other_starts: true, ..two_systems() }));
         tap(&mut app, &f, &i, Action::PickSystem(Who::Installed));
         assert_eq!(swipe(&mut app, &f, &i, Confirm::SwitchSystem), vec![Effect::SwitchSystem(Who::Installed)]);
@@ -310,7 +312,8 @@ mod tests {
         let y = track.centre().1 - app.top().1;
         app.touch(Touch::Down(track.x + track.h / 2.0, y), &f, 1000);
         app.touch(Touch::Move(track.x + track.w, y), &f, 1000);
-        assert_eq!(app.touch(Touch::Up, &f, 1000), vec![Effect::InstallSystem { size: 8 << 30 }]);
+        assert!(app.touch(Touch::Up, &f, 1000).is_empty());
+        assert_eq!(tap_at(&mut app, &f, &i, Action::ConfirmDestructive, 1000), vec![Effect::InstallSystem { size: 8 << 30 }]);
         assert_eq!(app.state.install, Install::Systeming { name: "Ubuntu Touch".into(), stage: None });
         app.install(Event::Progress(Stage::Root { done: 1 << 30, total: 6 << 30 }), 1000);
         assert_eq!(app.state.install, Install::Systeming { name: "Ubuntu Touch".into(), stage: Some(Stage::Root { done: 1 << 30, total: 6 << 30 }) });

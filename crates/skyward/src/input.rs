@@ -18,6 +18,17 @@ pub enum Event {
     Key(Key, bool),
 }
 
+/// Keep a final position delivered in the same report as finger release.
+fn touch_report(was_down: bool, down: bool, moved: bool, (x, y): (f32, f32)) -> [Option<Touch>; 2] {
+    match (was_down, down) {
+        (false, true) => [Some(Touch::Down(x, y)), None],
+        (true, true) if moved => [Some(Touch::Move(x, y)), None],
+        (true, false) if moved => [Some(Touch::Move(x, y)), Some(Touch::Up)],
+        (true, false) => [Some(Touch::Up), None],
+        _ => [None, None],
+    }
+}
+
 /// Milliseconds on the monotonic clock, which the touch panel stamps its
 /// events with.
 pub fn monotonic_ms() -> u64 {
@@ -149,11 +160,8 @@ impl Panel {
                     let span = |r: (i32, i32)| (r.1 - r.0).max(1) as f32;
                     let x = (self.raw.0 - self.x_range.0) as f32 / span(self.x_range) * w;
                     let y = (self.raw.1 - self.y_range.0) as f32 / span(self.y_range) * h;
-                    match (self.was_down, self.down) {
-                        (false, true) => out.push(Event::Touch(Touch::Down(x, y), at)),
-                        (true, true) if self.moved => out.push(Event::Touch(Touch::Move(x, y), at)),
-                        (true, false) => out.push(Event::Touch(Touch::Up, at)),
-                        _ => {}
+                    for touch in touch_report(self.was_down, self.down, self.moved, (x, y)).into_iter().flatten() {
+                        out.push(Event::Touch(touch, at));
                     }
                     self.was_down = self.down;
                     self.moved = false;
@@ -329,5 +337,19 @@ impl Inputs {
             self.seen.remove(&path);
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn release_report_delivers_its_final_move_before_up() {
+        let [first, second] = touch_report(true, false, true, (210.0, 330.0));
+        assert!(matches!(first, Some(Touch::Move(x, y)) if x == 210.0 && y == 330.0));
+        assert!(matches!(second, Some(Touch::Up)));
+        let [first, second] = touch_report(true, false, false, (210.0, 330.0));
+        assert!(matches!(first, Some(Touch::Up)));
+        assert!(second.is_none());
     }
 }

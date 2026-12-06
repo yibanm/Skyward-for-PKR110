@@ -49,11 +49,15 @@ pub enum Icon {
     Phone,
     /// A padlock, as the stock Settings' lock screen shows it.
     Lock,
+    /// Password visibility, using the same rounded outline as other controls.
+    Eye,
     /// Three dots in a circle, as the stock Settings' more settings show
     /// them.
     More,
     /// A folder, as the stock Settings shows file transfer.
     Folder,
+    /// A saved folder marker; coloured yellow by the file manager.
+    Star,
     /// A page with three lines of text cut out of it.
     Log,
     /// A shield with a tick, as the stock Settings' security status shows
@@ -99,6 +103,12 @@ const fn add(shape: Shape) -> Part {
 const fn cut(shape: Shape) -> Part {
     Part { shape, cut: true }
 }
+
+const STAR: &[Part] = &[add(Shape::Fill("M14,2.5L17.6,9.8L25.7,11L19.85,16.7L21.2,24.75L14,20.95L6.8,24.75L8.15,16.7L2.3,11L10.4,9.8Z"))];
+const EYE: &[Part] = &[
+    add(Shape::Line("M2,14C5,8 9,5.5 14,5.5C19,5.5 23,8 26,14C23,20 19,22.5 14,22.5C9,22.5 5,20 2,14Z", 1.8)),
+    add(Shape::Line("M18,14A4,4 0 1 1 10,14A4,4 0 1 1 18,14Z", 1.8)),
+];
 
 /// The stock tile, which every one of the stock Settings' icons is drawn
 /// on.
@@ -385,8 +395,10 @@ fn outline(icon: Icon) -> (&'static [Part], f32) {
         Icon::Layers => (LAYERS, 1.0),
         Icon::Phone => (PHONE, 1.0),
         Icon::Lock => (LOCK, 1.0),
+        Icon::Eye => (EYE, 0.86),
         Icon::More => (MORE, 1.0),
         Icon::Folder => (FOLDER, FOLDER_SCALE),
+        Icon::Star => (STAR, 0.96),
         Icon::Log => (LOG, 1.0),
         Icon::Shield => (SHIELD, 1.0),
         Icon::Wlan => (WLAN, 1.0),
@@ -522,7 +534,7 @@ fn path(d: &str) -> tiny_skia::Path {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 23] = [
+    const ALL: [Icon; 25] = [
         Icon::Install,
         Icon::Backup,
         Icon::Restore,
@@ -538,6 +550,8 @@ mod tests {
         Icon::Layers,
         Icon::Phone,
         Icon::Lock,
+        Icon::Eye,
+        Icon::Star,
         Icon::More,
         Icon::Folder,
         Icon::Log,

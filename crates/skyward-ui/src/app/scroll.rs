@@ -369,6 +369,9 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
         app.frame(&f, &i);
+        // Exercise the same distance to the end even as settings gain rows.
+        let start = (app.max_scroll() - app.theme().m.dp(180.0)).max(0.0);
+        scroll_to(&mut app, &f, start, 0);
         let lift = flick(&mut app, &f, 1000, 80.0);
         let mut furthest: f32 = 0.0;
         for ms in (8..2000).step_by(8) {
